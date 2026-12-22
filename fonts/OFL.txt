@@ -1,0 +1,13 @@
+Baloo 2 and Nunito are used under the SIL Open Font License, Version 1.1,
+which permits bundling them inside an application, including a paid one.
+
+  Baloo 2  - Copyright (c) Ek Type
+  Nunito   - Copyright (c) The Nunito Project Authors
+
+The files here are the `latin` subset of each family, as served by Google
+Fonts, and both are variable fonts covering their whole weight range.
+
+Full licence text: https://openfontlicense.org/open-font-license-official-text/
+The one obligation that matters for shipping: the fonts may be bundled and
+sold as part of this app, but they may not be sold on their own, and this
+notice has to travel with them.

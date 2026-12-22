@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://chainablock.github.io/sitemap.xml
