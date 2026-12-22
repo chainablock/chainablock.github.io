@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Play Chain-a-Block free online: match 3 puzzle in your browser</title>
+<meta name="description" content="Play Chain-a-Block free in your browser, no download. Drag one line through matching blocks, set off chain reactions and build a castle. Also free on iPhone and iPad.">
+<link rel="canonical" href="https://chainablock.github.io/play/">
+<meta name="apple-itunes-app" content="app-id=6832278401">
+<meta name="theme-color" content="#2B8EDC">
+<link rel="icon" href="../img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chain-a-Block">
+<meta property="og:title" content="Play Chain-a-Block free in your browser">
+<meta property="og:description" content="Drag chains of matching blocks, set off cascades and build your castle. No download needed.">
+<meta property="og:url" content="https://chainablock.github.io/play/">
+<meta property="og:image" content="https://chainablock.github.io/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../site.css">
+<style>
+  .stage{display:flex;justify-content:center;align-items:center;gap:28px;padding:4px 0 30px}
+  .game{height:min(calc(100vh - 110px),900px);aspect-ratio:9/19.5;border:6px solid #fff;border-radius:34px;overflow:hidden;
+    background:#1A5FB4;box-shadow:0 8px 0 var(--nav-ink);flex:none}
+  .game iframe{width:100%;height:100%;border:0;display:block}
+  .side{max-width:330px}
+  .side h1{font-size:34px}
+  .side ul{padding-left:20px}
+  .side .btn{margin-top:6px}
+  .mbar{display:none}
+  @media (max-width:760px), (max-height:560px){
+    html,body{height:100%;overflow:hidden}
+    body{background:#1A5FB4}
+    .wrap{max-width:none;padding:0;height:100%;display:flex;flex-direction:column}
+    .bar,.side,footer{display:none}
+    .mbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));
+      background:var(--sky-mid);color:#fff;font:800 17px "Baloo 2",sans-serif}
+    .mbar a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:8px}
+    .mbar img{width:30px;height:30px;border-radius:8px;border:2px solid #fff}
+    .mbar .get{background:var(--gold);color:var(--ink);border:2px solid #fff;border-radius:12px;padding:2px 12px;box-shadow:0 3px 0 var(--gold-lip)}
+    .stage{flex:1;padding:0;min-height:0}
+    .game{height:100%;width:100%;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <a class="brand" href="../"><img src="../img/apple-touch-icon.png" alt="" width="40" height="40">Chain-a-Block</a>
+    <nav><a href="./">Play</a><a href="../how-to-play.html">How to play</a><a href="../press.html">Press</a><a href="../chain-a-block/">Support</a></nav>
+  </header>
+  <div class="mbar">
+    <a href="../"><img src="../img/apple-touch-icon.png" alt="">Chain-a-Block</a>
+    <a class="get" href="https://apps.apple.com/app/id6832278401">Get the app</a>
+  </div>
+
+  <main class="stage">
+    <div class="game"><iframe src="game/index.html" title="Chain-a-Block game" allow="autoplay; fullscreen"></iframe></div>
+    <aside class="side card">
+      <h1>Play right here</h1>
+      <ul>
+        <li>Drag through <strong>3 or more matching blocks</strong> with your mouse or finger, diagonals too.</li>
+        <li>Longer chains score more and can set off chain reactions.</li>
+        <li>Your progress saves in this browser.</li>
+      </ul>
+      <p class="soft">More tips on <a href="../how-to-play.html">How to play</a>.</p>
+      <h3>Take it with you</h3>
+      <p>Free on iPhone and iPad, and it works offline.</p>
+      <a class="btn" href="https://apps.apple.com/app/id6832278401"><span>Get it free<small>on the App Store</small></span></a>
+    </aside>
+  </main>
+
+  <footer>
+    <a href="../how-to-play.html">How to play</a><a href="../press.html">Press kit</a><a href="../chain-a-block/">Support</a><a href="../chain-a-block/privacy.html">Privacy</a><a href="../chain-a-block/terms.html">Terms</a>
+    <p>&copy; 2026 Sebastian Leon</p>
+  </footer>
+</div>
+</body>
+</html>

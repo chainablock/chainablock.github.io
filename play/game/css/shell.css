@@ -1,0 +1,104 @@
+/* The app shell around the game: settings switches, the shop's locked
+   coin section, toasts, and the armed-confirm state on destructive
+   buttons. Everything else that used to live here (the shop sheet, the
+   settings modal) is gone now that both are plain tabs built from
+   app.css's .card/.row3 primitives - see app.css for the frame and
+   index.html for the current markup. */
+
+/* ---------- settings: iOS-style switch ---------- */
+/* Built from the existing markup's track/thumb spans so the checkbox
+   itself can stay visually hidden but still focusable. */
+.switch { flex: 0 0 auto; cursor: pointer; }
+.switch input {
+  position: absolute; opacity: 0; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.switch-track {
+  display: block; position: relative;
+  width: 52px; height: 31px; border-radius: 999px;
+  background: var(--card-sub); border: 2px solid var(--card-edge);
+  transition: background .18s ease, border-color .18s ease;
+}
+.switch-thumb {
+  position: absolute; top: 2px; left: 2px;
+  width: 23px; height: 23px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 5px rgba(16,58,114,.35);
+  transition: transform .18s cubic-bezier(.3,.8,.4,1.2);
+}
+.switch input:checked + .switch-track {
+  background: linear-gradient(180deg, var(--green), var(--green-deep));
+  border-color: var(--green-deep);
+}
+.switch input:checked + .switch-track .switch-thumb { transform: translateX(21px); }
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--blue-deep); outline-offset: 2px;
+}
+
+/* ---------- shop: coins section, not wired up yet ---------- */
+/* Muted rather than hidden - the cards are still readable, the buy
+   buttons just aren't live (app.css already greys out :disabled). */
+/* Barely muted. The explanatory note and the plainly dead buttons already
+   say this is unavailable; dimming the whole card on top of that turned the
+   cream panels grey and made the shop look broken rather than pending. */
+.locked { opacity: .95; }
+.locked-note {
+  margin-bottom: 12px; padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card-sub); border: 2px solid var(--card-edge);
+  font: 600 12px/1.45 "Nunito", sans-serif; color: var(--ink-soft);
+}
+.locked-note b { color: var(--ink); font-weight: 800; }
+
+/* ---------- destructive buttons: arm, then confirm ---------- */
+/* app.css's .btn3d.red already reads as destructive; armed pulses on
+   top of that so the button visibly asks for the second tap. */
+.btn3d.armed {
+  animation: armedPulse .9s ease-in-out infinite;
+}
+@keyframes armedPulse {
+  50% { box-shadow: 0 5px 0 var(--red-lip), 0 0 0 6px rgba(255,91,91,.35); }
+}
+
+/* ---------- toasts ---------- */
+/* Above the tab bar (z-index 6) and the topbar, but must never eat a
+   tap meant for the screen underneath. */
+#toastHost {
+  position: fixed; left: 0; right: 0; z-index: 20;
+  bottom: calc(24px + var(--sa-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  pointer-events: none;
+}
+/* In a run the foot of the screen is the power-ups', so a toast sits just above
+   them instead, in the 55px band under the board: their own bottom offset, their
+   68px height and a 6px gap. Clear of the board and of anything you need to tap. */
+body.in-game #toastHost { bottom: calc(max(18px, var(--sa-bottom)) + 74px); }
+.toast {
+  pointer-events: auto;
+  max-width: min(calc(88 * var(--vw)), 340px);
+  padding: 11px 18px; border-radius: 999px;
+  background: var(--nav-ink, #103A72);
+  border: 2px solid rgba(255,255,255,.22);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  font: 700 13px/1.35 "Nunito", sans-serif; color: #fff;
+  text-align: center;
+  animation: toastIn .22s ease both;
+}
+.toast.good { border-color: var(--green-deep); box-shadow: inset 5px 0 0 var(--green), 0 10px 30px rgba(0,0,0,.35); }
+.toast.bad  { border-color: var(--red-deep);   box-shadow: inset 5px 0 0 var(--red), 0 10px 30px rgba(0,0,0,.35); }
+.toast.out { animation: toastOut .22s ease both; }
+@keyframes toastIn  { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+@keyframes toastOut { to   { opacity: 0; transform: translateY(-6px) scale(.98); } }
+
+/* ---------- settings: footer line ---------- */
+.version {
+  margin: 16px 0 0; text-align: center;
+  font: 600 11px/1.4 "Nunito", sans-serif; color: rgba(255,255,255,.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-thumb, .toast { transition: none; animation: none; }
+  .btn3d.armed {
+    animation: none;
+    box-shadow: 0 5px 0 var(--red-lip), 0 0 0 6px rgba(255,91,91,.35);
+  }
+}

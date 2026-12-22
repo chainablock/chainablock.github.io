@@ -1,0 +1,143 @@
+/*
+ * The home screen: the wordmark, BEST, PLAY.
+ *
+ * The castle art is deliberately not here - it belongs to the frame (see
+ * .home-bg in app.css) so it can run full bleed behind the purse. This file
+ * is only what stands on top of it.
+ *
+ * Everything below follows the one rule the rest of the app follows: a solid
+ * body, a white sticker rim, and a hard offset shadow in a darker shade of
+ * itself. That offset is the lip, and it is what makes PLAY read as a
+ * moulded plastic cap rather than a rectangle on a page.
+ */
+
+.tab#homeScreen{ padding: 0; overflow: hidden; }
+body.bar-floats .tab#homeScreen{
+  padding-top: calc(max(10px, var(--sa-top)) + var(--ctl-h-xs) + 10px);
+  padding-bottom: calc(min(100%, 500px) * 280 / 941);
+}
+.home{
+  /* Fills #homeScreen's content box. The tab has no side padding here, and
+     its top/bottom padding is the purse row and the tab bar, which float
+     over Home as they do over Shop and Events - so all three pages lay out
+     the same and a swipe lands without a jump. */
+  position: relative; height: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center;
+  /* The live tab's tile lifts ~14px out of the bar and bobs, so the bottom
+     line of the screen has to clear that or the hint sits under it. */
+  padding: 2px 18px 24px;
+}
+
+/* ---------- wordmark ---------- */
+/* The entrance animation and the drop shadow sit on different elements on
+   purpose. On one element, iOS WebKit clipped the shadow to the image's box
+   after the animation, leaving a visible rectangle behind the wordmark
+   (ISSUES.md, 2026-11-04). */
+.home-logo{
+  /* The padding holds the whole shadow (18px blur, 10px drop) inside this
+     box, and the negative margins give the space back to the layout. */
+  box-sizing: content-box;
+  width: min(92%, 360px); margin: -26px -30px -40px; padding: 30px 30px 40px;
+  animation: logoIn .5s cubic-bezier(.2,.9,.3,1.3) both;
+}
+.home-logo img{
+  display: block; width: 100%; height: auto;
+  filter: drop-shadow(0 10px 18px rgba(0,0,0,.45));
+}
+@keyframes logoIn{
+  from{ opacity: 0; transform: translateY(-16px) scale(.9); }
+}
+
+.home-spacer{ flex: 1 1 auto; min-height: 10px; }
+
+/* ---------- PLAY ----------
+   Proportions are measured off the mockup rather than guessed: roughly 3.8
+   wide to 1 tall, with a corner radius a little under half the height. A
+   true pill (999px) was the single thing making this look like a web button
+   instead of an injection-moulded cap. */
+/* PLAY is one piece of artwork with its word, gloss and lip already painted
+   in, so nothing here draws a button - it sizes the art and presses it. The
+   body gradient, the white rim, the ::after gloss strip and the outlined
+   text that used to live here are all in the PNG now.
+
+   Width drives height through the art's own 1300x419 ratio: pinning both
+   would letterbox or squash it. */
+.home{ --play-w: min(80%, clamp(260px, calc(70 * var(--vw)), 380px)); }
+
+.play-btn{
+  display: block; padding: 0; border: none; background: none;
+  width: var(--play-w); aspect-ratio: 1300 / 419;
+  /* Lifted off the tab bar. The spacer above pushes it down, so the only
+     way up is to claim room underneath. */
+  margin-bottom: clamp(26px, calc(8 * var(--vw)), 48px);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 10px 18px rgba(0,0,0,.38));
+  transition: transform .09s ease, filter .09s ease;
+  animation: playPulse 2.8s ease-in-out 1.2s infinite;
+}
+.play-btn img{
+  display: block; width: 100%; height: 100%; object-fit: contain;
+  user-select: none; -webkit-user-drag: none;
+}
+
+.play-btn:active, .play-btn.pressed{
+  transform: translateY(4px) scale(.985);
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,.34));
+  animation: none;
+}
+@keyframes playPulse{
+  0%, 92%, 100%{ transform: none; }
+  96%          { transform: scale(1.03); }
+}
+
+.difficulty-panel[hidden]{ display: none; }
+
+/* ---------- live-ops rails ----------
+   Round buttons down both edges, below the wordmark - where Home puts its
+   events in every top casual game. Same pressable recipe as everything
+   else: solid body, white sticker rim, hard lip. */
+.rail{
+  position: absolute; top: clamp(150px, 36%, 300px);
+  display: flex; flex-direction: column; gap: 22px;
+  z-index: 2;
+}
+.rail-left { left: 10px; }
+.rail-right{ right: 10px; }
+.rail-btn{
+  position: relative; width: 66px; height: 66px; padding: 6px;
+  border-radius: 50%; border: 3px solid #fff;
+  background: radial-gradient(circle at 50% 35%, #5FC2FF, var(--blue-deep));
+  box-shadow: 0 4px 0 var(--blue-lip), 0 8px 14px rgba(0,0,0,.3);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .09s ease, box-shadow .09s ease;
+  animation: railIn .4s cubic-bezier(.2,.9,.3,1.3) both;
+}
+.rail-btn:active{ transform: translateY(3px); box-shadow: 0 1px 0 var(--blue-lip), 0 4px 8px rgba(0,0,0,.3); }
+.rail-btn img{
+  width: 100%; height: 100%; object-fit: contain; display: block;
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,.3));
+  user-select: none; -webkit-user-drag: none;
+}
+/* the timer / progress pill hanging off the bottom */
+.rail-tag{
+  position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%);
+  min-width: 58px; padding: 1px 7px; border-radius: 999px;
+  background: var(--chip-ink); border: 2px solid #fff;
+  font: 800 12px/1.25 "Baloo 2", sans-serif; color: #fff; white-space: nowrap;
+}
+.rail-dot{
+  position: absolute; top: -5px; right: -5px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--red, #FF5B5B); border: 2px solid #fff;
+  font: 800 13px/18px "Baloo 2", sans-serif; font-style: normal; color: #fff;
+  animation: dotPop 1.6s ease-in-out infinite;
+}
+.rail-dot[hidden]{ display: none; }
+@keyframes railIn{ from{ opacity: 0; transform: scale(.6); } }
+@keyframes dotPop{ 0%, 80%, 100%{ transform: none; } 90%{ transform: scale(1.18); } }
+
+
+
+@media (prefers-reduced-motion: reduce){
+  .home-logo, .play-btn, .rail-btn, .rail-dot{ animation: none; }
+}

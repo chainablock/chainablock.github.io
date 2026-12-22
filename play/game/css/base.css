@@ -1,0 +1,1035 @@
+/* Everything that came with the original artifact: tokens, the game
+   screen, the result and reward screens. */
+
+/* Baloo 2 and Nunito are self-hosted, not fetched from fonts.googleapis.com.
+   Packaged as an app there is no network at first paint, and the CDN copies
+   silently fell back to system sans - which changes the look of every screen,
+   since Baloo 2 alone is used in 19 places. Both are the `latin` subset only
+   (the game is English) and both are variable fonts, so one file covers every
+   weight: hence the weight RANGE below rather than a file per weight.
+   Licensed under the SIL Open Font License - see assets/fonts/OFL.txt. */
+@font-face {
+    font-family: 'Baloo 2';
+    src: url('../assets/fonts/Baloo2-latin.woff2') format('woff2');
+    font-weight: 400 800;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: 'Nunito';
+    src: url('../assets/fonts/Nunito-latin.woff2') format('woff2');
+    font-weight: 200 1000;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root{
+    --coin-pixel-url: url('../assets/coin_pixel.webp');
+    /* The shop's own snowflake and bomb (cut from art-source/shop_mockup.png),
+       so the power-up you buy is the one you press in a run. */
+    --freeze-icon-url: url('../assets/powerup_freeze.webp');
+    --bomb-icon-url: url('../assets/powerup_bomb.webp');
+    --bg-deep: #150c2b;
+    --bg-panel: #221540;
+    --accent-gold: #f2c14e;
+    --accent-glow: #8a6bff;
+    --text-soft: #d9d0f5;
+    --ruby: #ff4d6d;
+    --sapphire: #4d8bff;
+    --emerald: #2ecc87;
+    --topaz: #ffb020;
+    --amethyst: #b06bff;
+    --aqua: #22d3ee;
+    /* One design device: the iPhone 16 Pro Max, 440 x 956 CSS px. Every size
+       in the app is written against it, and js/fit.js scales the finished
+       .stage to fit whatever screen it is on. So --vw and --vh are 1% of the
+       DESIGN width and height, never of the real viewport - the vw/vh/dvh units
+       and @media (max-height) must not be used, they would see the real screen
+       and break the proportions. */
+    --stage-w: 440px;
+    /* The fallback only: js/fit.js stretches it to the screen's height on a
+       screen taller than 440:956, so the tab bar always meets the bottom. */
+    --stage-h: 956px;
+    /* Safe-area insets are real screen px, but everything that uses them sits
+       inside .stage, which is scaled by --k - so asking for 34px of clearance
+       only reserved 34 * k px of actual screen, and the tab bar ended up
+       slightly under the home indicator. Dividing by --k first makes the gap
+       come out the size iOS asked for. Anything OUTSIDE .stage (the backdrop)
+       is at real scale and uses env() directly. */
+    --sa-top: calc(env(safe-area-inset-top) / var(--k, 1));
+    --sa-bottom: calc(env(safe-area-inset-bottom) / var(--k, 1));
+    --sa-left: calc(env(safe-area-inset-left) / var(--k, 1));
+    --sa-right: calc(env(safe-area-inset-right) / var(--k, 1));
+    --vw: 4.4px;
+    --vh: 9.56px;
+  }
+
+  *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body{
+    margin:0; padding:0;
+    height: 100vh;
+    height: 100dvh;
+    /* --app-h is js/fit.js's corrected height. On an iOS home-screen PWA
+       100dvh is the layout viewport, which is 59pt shorter than the screen
+       the page is actually painted on; --app-h is the screen. Everywhere
+       else it is the same number 100dvh already gave. */
+    height: var(--app-h, 100dvh);
+    /* html is a flex container, so body is a flex item and sizes to its
+       content unless told otherwise. Everything inside the app frame is
+       absolutely positioned, which leaves no content to measure - without
+       this the whole app collapsed to a ~36px column. */
+    width: 100%;
+    font-family: 'Nunito', sans-serif;
+    color: var(--text-soft);
+    display:flex; align-items:center; justify-content:center;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: background 0.2s ease;
+  }
+
+  /* Only <body> paints a background, never <html>. The root element's
+     background becomes the canvas background, which iOS stretches over the
+     whole screen including the strip below the layout viewport - so a flat
+     --bg-deep on <html> is exactly what showed as a band under the tab bar
+     on an iPhone. Left to <body>, the background still reaches the canvas
+     (it propagates when the root has none) but it is the sky, the run
+     backdrop or the castle rather than a colour that belongs to nothing. */
+  body{ background: var(--bg-deep); }
+
+  .stage{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:14px;
+    padding: max(18px, var(--sa-top)) 18px max(20px, var(--sa-bottom));
+    /* A fixed 440 x 956 device (see --stage-w in :root), centred in the real
+       viewport and scaled uniformly by --k (js/fit.js) so it fits without
+       cropping or reflowing. Every device gets the same picture at a
+       different size; spare screen shows the body background as bars.
+       Being transformed, it is also the containing block of every
+       position:fixed element inside it, so those stay in the device. */
+    position: fixed;
+    /* above the full-viewport home art, which is a sibling at z-index 0 */
+    z-index: 1;
+    /* Centred on --app-h, not on 50%. A fixed element's percentages resolve
+       against the layout viewport, and on an iOS home-screen PWA that is
+       59pt shorter than the screen - `top: 50%` put the stage half a status
+       bar too high and left the bar 29pt off the bottom. */
+    left: 50%; top: calc(var(--app-h, 100dvh) / 2);
+    width: var(--stage-w);
+    height: var(--stage-h);
+    transform: translate(-50%, -50%) scale(var(--k, 1));
+    transform-origin: center;
+    justify-content: center;
+  }
+
+  .screen{ display:none; width:100%; flex-direction:column; align-items:center; gap:14px; position:relative; }
+  .screen.show{ display:flex; }
+
+  /* Home is a tab inside the app frame now, so css/home.css lays it out.
+     The rules that used to live here pinned it position:fixed over the whole
+     viewport, which covered the tab bar. .home-art went with them - no
+     markup has used that class since the castle art landed. */
+
+  .home-stars{
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .home-star{
+    position: absolute;
+    border-radius: 50%;
+    background: #ffffff;
+    opacity: 0.15;
+    animation-name: starTwinkle;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+    animation-fill-mode: both;
+  }
+  @keyframes starTwinkle{
+    0%, 100%{ opacity: 0.15; transform: scale(0.7); }
+    50%{ opacity: 1; transform: scale(1.15); }
+  }
+
+  .planet-glow{
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    animation-name: planetPulse;
+    animation-duration: 4.5s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+    mix-blend-mode: screen;
+  }
+  @keyframes planetPulse{
+    0%, 100%{ opacity: 0.35; transform: scale(0.94); }
+    50%{ opacity: 0.85; transform: scale(1.08); }
+  }
+
+  .rocket-smoke{
+    position: absolute;
+    left: 70.6%;
+    top: 71%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  .smoke-puff{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,0.85) 0%, rgba(215,215,225,0.5) 55%, rgba(215,215,225,0) 78%);
+    opacity: 0;
+    animation: smokePuff 12s ease-out infinite;
+  }
+  .smoke-puff:nth-child(1){ animation-delay: 0s;     --dx: -6px; }
+  .smoke-puff:nth-child(2){ animation-delay: 0.15s;  --dx: 5px;  }
+  .smoke-puff:nth-child(3){ animation-delay: 0.3s;   --dx: -3px; }
+  .smoke-puff:nth-child(4){ animation-delay: 0.45s;  --dx: 8px;  }
+  @keyframes smokePuff{
+    0%{ transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
+    4%{ opacity: 0.75; }
+    9%{ transform: translate(calc(-50% + var(--dx)), calc(-50% + 26px)) scale(1.7); opacity: 0; }
+    100%{ opacity: 0; }
+  }
+
+  .glow-teal{
+    left: 11.7%; top: 8.7%; width: 13%; aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(120,255,220,0.8) 0%, rgba(120,255,220,0) 70%);
+    animation-delay: 0s;
+  }
+  .glow-orange{
+    left: 85.6%; top: 10.7%; width: 13.6%; aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255,175,110,0.8) 0%, rgba(255,175,110,0) 70%);
+    animation-delay: 1.1s;
+  }
+  .glow-purple{
+    left: 17.9%; top: 39.4%; width: 9.8%; aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(200,140,255,0.8) 0%, rgba(200,140,255,0) 70%);
+    animation-delay: 2.2s;
+  }
+  .glow-blue{
+    left: 97.7%; top: 28.3%; width: 15.6%; aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(110,210,255,0.8) 0%, rgba(110,210,255,0) 70%);
+    animation-delay: 3.3s;
+  }
+
+  .exit-btn{
+    position: fixed;
+    top: max(14px, var(--sa-top));
+    right: max(14px, var(--sa-right));
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    z-index: 40;
+    filter: drop-shadow(0 3px 5px rgba(0,0,0,0.35));
+    transition: transform 0.12s ease;
+  }
+  /* The painted button is the whole control - no CSS chrome behind it. */
+  .exit-btn img{ display:block; width:100%; height:100%; pointer-events:none; }
+  .exit-btn:active{ transform: scale(0.92); }
+
+  /* Positioning only - .chip in app.css supplies the pill itself (rim,
+     well, icon and number sizing), so this run's badge looks identical to
+     the home screen purse. Extra right padding replaces the space the +
+     button would otherwise take, so the number doesn't hug the edge. */
+  /* Doubled-up selector (.chip.coin-badge, not just .coin-badge) so this
+     beats .chip's own padding on specificity - app.css loads after this
+     file, and two classes at equal specificity resolve to source order. */
+  .chip.coin-badge{
+    position: fixed;
+    top: max(14px, var(--sa-top));
+    left: max(14px, var(--sa-left));
+    padding-right: 14px;
+    z-index: 40;
+  }
+
+  .settings-fab{
+    position: absolute;
+    left: 90.5%;
+    top: 94.6%;
+    width: 13%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    color: transparent;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tagline{
+    text-align:center;
+    font-size: 14px;
+    opacity: 0.75;
+    max-width: 340px;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .difficulty-panel{
+    position: absolute;
+    left: 50%;
+    bottom: 30%;
+    transform: translateX(-50%);
+    display:flex;
+    flex-direction:column;
+    gap: 10px;
+    width: 78%;
+    max-width: 300px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .difficulty-panel.expanded{
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 0.2s ease;
+  }
+  .difficulty-panel .menu-btn{
+    min-height: 54px;
+    font-size: 18px;
+    transform: translateY(18px) scale(0.92);
+    opacity: 0;
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.32s ease;
+  }
+  .difficulty-panel.expanded .menu-btn{
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  .difficulty-panel .menu-btn:nth-child(1){ transition-delay: 0s; }
+  .difficulty-panel .menu-btn:nth-child(2){ transition-delay: 0.06s; }
+  .difficulty-panel .menu-btn:nth-child(3){ transition-delay: 0.12s; }
+
+  /* The artifact's PLAY button - absolutely positioned at top:81.3% with an
+     inner span - is gone. home.css builds the button in flow from the frame's
+     own recipe; leaving these behind meant a stray `top` could push it 728px
+     down the page the moment a selector here won. */
+
+  .btn-danger{
+    background: linear-gradient(180deg, var(--ruby), #d9354f);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(255,77,109,0.35);
+    padding: 9px 18px;
+    font-size: 14px;
+    margin-top: 0;
+  }
+
+  /* The score panel is one painted piece (assets/score_panel.webp, 720x367).
+     .hud keeps the height the old text panel had, so nothing below it moves;
+     the art is anchored to the bottom of that box and grows upward into the
+     empty space above. Numbers are placed in percentages of the art and sized
+     from --hud-w, so they stay on their painted spots at any width. */
+  .hud{
+    /* Scaled down from the card's natural width: at full width the panel's
+       top-left brick studs reached up under the coin pill (.coin-badge is
+       position:fixed and sits outside this box's own layout, so nothing here
+       makes room for it automatically - the panel just has to stay short
+       enough not to reach that far up). */
+    --hud-w: min(calc((calc(100 * var(--vw)) - 36px) * 0.88), 300px);
+    position: relative;
+    width: 100%;
+    height: 85px;
+  }
+  .hud-card{
+    position: absolute;
+    left: 50%; bottom: 0;
+    width: var(--hud-w);
+    aspect-ratio: 720 / 367;
+    transform: translateX(-50%);
+  }
+  .hud-art{
+    display: block; width: 100%; height: 100%;
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,0.35));
+    pointer-events: none;
+  }
+  .hud-num{
+    --ol: #5a2c0c;
+    position: absolute;
+    transform: translate(-50%, -50%);
+    text-align: center; white-space: nowrap;
+    font-family: 'Baloo 2', sans-serif;
+    font-weight: 800;
+    line-height: 1;
+    color: #ffc92b;
+    font-variant-numeric: tabular-nums;
+    text-shadow:
+      -0.035em -0.035em 0 var(--ol),  0.035em -0.035em 0 var(--ol),
+      -0.035em  0.035em 0 var(--ol),  0.035em  0.035em 0 var(--ol),
+       0 -0.05em 0 var(--ol),         0  0.05em 0 var(--ol),
+      -0.05em 0 0 var(--ol),          0.05em 0 0 var(--ol),
+       0 0.08em 0 var(--ol);
+  }
+  /* data-len is the digit count, set by ui.js: long scores shrink to stay
+     inside the painted panel instead of running into the BEST pill. */
+  .hud-score{ left: 27.7%; top: 60.9%; font-size: calc(var(--hud-w) * 0.19); }
+  /* a score gain pops the number (game.js bumpScore) */
+  .hud-score.bump{ animation: scoreBump .26s cubic-bezier(.3,1.6,.5,1); }
+  /* the start of a run (game.js startIntro): the score panel drops in, then the timer slides in */
+  #gameScreen.intro .hud{ animation: hudIn .45s cubic-bezier(.3,1.5,.5,1) both; }
+  #gameScreen.intro .timer-container{ animation: timerIn .45s cubic-bezier(.3,1.5,.5,1) .15s both; }
+  @keyframes hudIn{ from{ transform: translateY(-160%); } }
+  @keyframes timerIn{ from{ transform: translateX(-130vw); } }
+  /* the clock hit 0 (game.js startTimeUp): the bar flashes red */
+  .timer-container.up .timer-fill{ background: #ff4a4a; }
+  .timer-container.up .timer-wrap{ animation: timeUpFlash .25s 4; }
+  @keyframes timeUpFlash{ 50%{ background: #ff4a4a; } }
+  @keyframes scoreBump{ 35%{ transform: translate(-50%, -50%) scale(1.22); color: #fff3b0; } }
+  .hud-score[data-len="4"]{ font-size: calc(var(--hud-w) * 0.145); }
+  .hud-score[data-len="5"]{ font-size: calc(var(--hud-w) * 0.12); }
+  .hud-score[data-len="6"]{ font-size: calc(var(--hud-w) * 0.1); }
+  .hud-best{ left: 76.9%; top: 56.9%; font-size: calc(var(--hud-w) * 0.088); }
+  .hud-best[data-len="5"]{ font-size: calc(var(--hud-w) * 0.075); }
+  .hud-best[data-len="6"]{ font-size: calc(var(--hud-w) * 0.064); }
+  /* data-len counts the thousands commas too, so 120,000 is 7 - the six-digit
+     score that used to fall through every rule above and print at full size.
+     The free width is about 0.36 of the panel for the score (under the word
+     SCORE, up to the BEST pill) and 0.21 for the best (between the trophy and
+     the pill's end); a digit is ~0.61em wide and a comma ~0.23em, so each size
+     below is that width divided by the string's width in em. */
+  .hud-score[data-len="7"]{ font-size: calc(var(--hud-w) * 0.093); }
+  .hud-score[data-len="8"]{ font-size: calc(var(--hud-w) * 0.084); }
+  .hud-score[data-len="9"]{ font-size: calc(var(--hud-w) * 0.076); }
+  .hud-score[data-len="10"]{ font-size: calc(var(--hud-w) * 0.069); }
+  .hud-score[data-len="11"]{ font-size: calc(var(--hud-w) * 0.062); }
+  .hud-score[data-len="13"], .hud-score[data-len="14"], .hud-score[data-len="15"]{ font-size: calc(var(--hud-w) * 0.052); }
+  .hud-best[data-len="7"]{ font-size: calc(var(--hud-w) * 0.054); }
+  .hud-best[data-len="8"]{ font-size: calc(var(--hud-w) * 0.049); }
+  .hud-best[data-len="9"]{ font-size: calc(var(--hud-w) * 0.045); }
+  .hud-best[data-len="10"]{ font-size: calc(var(--hud-w) * 0.039); }
+  .hud-best[data-len="11"]{ font-size: calc(var(--hud-w) * 0.035); }
+  .hud-best[data-len="13"], .hud-best[data-len="14"], .hud-best[data-len="15"]{ font-size: calc(var(--hud-w) * 0.03); }
+
+  /* The pill frame (assets/timer_bar_frame.webp, 1000x283) sets the shape;
+     .timer-container is only its aspect-ratio box. .timer-wrap is the
+     window cut into that art, in percentages of it - it supplies the dark
+     well and the rounded-end clip the fill needs, the frame image supplies
+     the border on top. If the art is swapped, re-measure these percentages
+     rather than resizing. */
+  .timer-container{
+    position: relative;
+    width: 75%;
+    align-self: center;
+    aspect-ratio: 1000 / 212; /* art is 1000/283; 75% of that height, so the frame is squashed to fit */
+  }
+  .timer-frame{
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+  }
+  .timer-wrap{
+    position: absolute;
+    left: 6.67%; top: 23.56%;
+    width: 86.67%; height: 43.75%;
+    border-radius: 999px;
+    background: #140b28;
+    overflow: hidden;
+  }
+  .timer-fill{
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: #2ecc87;
+    transition: background-color 0.15s linear;
+  }
+  .timer-fill.low{
+    animation: pulseLow 0.45s infinite alternate;
+  }
+  @keyframes pulseLow{
+    from{ box-shadow: 0 0 4px rgba(255,77,109,0.4); }
+    to{ box-shadow: 0 0 16px rgba(255,77,109,0.95); }
+  }
+  .timer-fill.frozen{
+    background-color: #7fd4ff !important;
+    box-shadow: inset 0 0 8px rgba(255,255,255,0.6);
+  }
+
+  /* Frost around the edges of the real screen while a freeze holds the timer
+     (js/game.js: drawFrost, layoutFrost). It is inside .stage so it can sit
+     under the purse, the X and the power-ups (z-index 20+) and over the board,
+     and layoutFrost oversizes the box past the stage to reach the screen's own
+     edges on a tablet. It creeps in by shrinking from just past those edges. */
+  .freeze-frost{
+    position: fixed;
+    z-index: 15;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(1.14);
+    transition: opacity 0.45s ease, transform 0.45s ease-in;
+  }
+  .freeze-frost.active{
+    opacity: 1;
+    transform: scale(1);
+    transition: opacity 0.35s ease, transform 0.7s cubic-bezier(.2,.8,.3,1);
+  }
+  .freeze-frost.still{ transform: none; }
+  /* The game-wide canvas rule below is the board's: dark, rounded, square. */
+  .freeze-frost canvas{
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    aspect-ratio: auto; max-width: none;
+    background: none; border-radius: 0;
+  }
+  /* The ice arms sway: each of the three layers drifts and glints on its own slow
+     beat. A turn about the screen's centre moves arms along their edge, and a
+     little scale moves them in and out: end to end, about 4px on the long sides and 8px on the short ones and in the corners. Only transform and opacity, so
+     the phone's GPU does it without redrawing anything. */
+  .freeze-frost.active canvas + canvas{
+    will-change: transform, opacity;
+    animation: frostSway 3.1s ease-in-out infinite alternate;
+  }
+  .freeze-frost.active canvas:nth-child(3){ animation-duration: 3.9s; animation-direction: alternate-reverse; animation-delay: -1.3s; }
+  .freeze-frost.active canvas:nth-child(4){ animation-duration: 2.6s; animation-delay: -2.1s; }
+  .freeze-frost.still canvas + canvas{ animation: none !important; }
+  @keyframes frostSway{
+    from{ transform: rotate(-0.38deg) scale(1.007); opacity: 1; }
+    to{ transform: rotate(0.38deg) scale(0.997); opacity: 0.8; }
+  }
+
+  /* Daily Dash's clock: the same box as the bar, so nothing below it moves,
+     with the bar's parts hidden. Built like the event cards' countdown pill
+     (.ev-timer) - navy, white rim, clock icon - since it is the same idea,
+     only bigger. It goes red and pulses for the last ten seconds, and icy
+     while a freeze holds it. Sized in --vw like the rest of the stage. */
+  .dash-clock{ display: none; }
+  #gameScreen.mode-dash .timer-wrap,
+  #gameScreen.mode-dash .timer-frame{ display: none; }
+  #gameScreen.mode-dash .dash-clock{
+    position: absolute; left: 14%; right: 14%; top: 8%; bottom: 8%;
+    display: flex; align-items: center; justify-content: center;
+    gap: calc(2.2 * var(--vw));
+    border-radius: 999px;
+    background: linear-gradient(180deg, #24509B, #12306A);
+    border: 3px solid #fff;
+    box-shadow: 0 4px 0 rgba(8,26,64,.55), 0 8px 16px rgba(0,0,0,.3);
+    font: 800 calc(9.5 * var(--vw))/1 "Baloo 2", sans-serif;
+    color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.35);
+    font-variant-numeric: tabular-nums;
+    transition: background .2s ease;
+  }
+  .dash-clock img{ width: calc(8 * var(--vw)); height: calc(8 * var(--vw)); }
+  .dash-clock span{ padding-top: .08em; } /* Baloo sits high in its line box */
+  #gameScreen.mode-dash .dash-clock.low{
+    background: linear-gradient(180deg, #FF6B7F, #C8203D);
+    animation: dashLow 1s ease-in-out infinite;
+  }
+  @keyframes dashLow{ 50%{ transform: scale(1.06); } }
+  #gameScreen.mode-dash #timerContainer:has(.timer-freeze-overlay.active) .dash-clock{
+    background: linear-gradient(180deg, #8FD8FF, #3A9BE0);
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce){
+    #gameScreen.mode-dash .dash-clock.low{ animation: none; }
+  }
+
+  .timer-freeze-overlay{
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: linear-gradient(120deg,
+      rgba(180,235,255,0.55) 0%, rgba(140,210,255,0.35) 25%,
+      rgba(220,245,255,0.55) 50%, rgba(140,210,255,0.35) 75%,
+      rgba(180,235,255,0.55) 100%);
+    background-size: 220% 100%;
+    box-shadow: inset 0 0 10px rgba(255,255,255,0.85), 0 0 10px rgba(120,200,255,0.7);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .timer-freeze-overlay.active{
+    opacity: 1;
+    animation: frostShimmer 1.6s linear infinite;
+  }
+  .timer-freeze-overlay.still{ animation: none; }
+  @keyframes frostShimmer{
+    0%{ background-position: 0% 0%; }
+    100%{ background-position: 220% 0%; }
+  }
+
+  .powerup-row{
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, var(--sa-bottom));
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    gap: 18px;
+  }
+
+  .powerup-icon-btn{
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 20px;
+    border: none;
+    background-size: cover;
+    background-position: center;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease, filter 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* A glossy blue or red tile (the old icons' look) with the shop's icon on
+     it. The icons are transparent cut-outs, so the tile is drawn here. */
+  .freeze-btn{
+    background: var(--freeze-icon-url) center / 80% no-repeat,
+                linear-gradient(180deg, #8EDCFF 0%, #3FA6EE 50%, #1E6FD2 100%);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.6), inset 0 -3px 0 rgba(0,0,0,.18),
+                0 0 0 2px rgba(255,255,255,.9), 0 4px 14px rgba(47,143,217,0.5);
+  }
+  .bomb-btn{
+    background: var(--bomb-icon-url) 55% 50% / 80% no-repeat,
+                linear-gradient(180deg, #FFA35C 0%, #F2502A 50%, #C42A1E 100%);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.5), inset 0 -3px 0 rgba(0,0,0,.2),
+                0 0 0 2px rgba(255,255,255,.9), 0 4px 14px rgba(224,82,47,0.5);
+  }
+  .freeze-btn:active, .bomb-btn:active{ transform: translateY(1px) scale(0.97); }
+  .freeze-btn:disabled, .bomb-btn:disabled{
+    opacity: 0.55;
+    cursor: default;
+    box-shadow: none;
+    transform: none;
+  }
+  /* out of charges: greyed, still tappable so it can say "get more in the Shop" */
+  .freeze-btn.depleted, .bomb-btn.depleted{
+    filter: grayscale(.85) brightness(.8);
+  }
+  .depleted .powerup-badge{ background: #8a8f9c; }
+
+  .powerup-badge{
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ff4d6d;
+    border: 2px solid #170e2d;
+    color: #ffffff;
+    font-family: 'Baloo 2', sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+  .powerup-badge:empty{ display: none; }
+  .powerup-badge.cost{
+    background: linear-gradient(180deg, #ffe27a, #f2b53e);
+    color: #170e2d;
+    border-color: #170e2d;
+    font-size: 9.5px;
+    min-width: 24px;
+  }
+
+  @keyframes powerupShake{
+    0%, 100%{ transform: translateX(0); }
+    20%{ transform: translateX(-4px); }
+    40%{ transform: translateX(4px); }
+    60%{ transform: translateX(-3px); }
+    80%{ transform: translateX(3px); }
+  }
+  .freeze-btn.shake, .bomb-btn.shake{
+    animation: powerupShake 0.4s ease;
+  }
+
+  /* The painted frame (assets/board_frame.webp, 900x1038) and the window the
+     board plays in. The window is taller than it is wide (10.64% / 11.40% from
+     the top-left, 78.71% x 76.26%), so the canvas is taller than the 8x8 grid:
+     MARGIN (52px, game.js) extra above and below, which is what lets fruits
+     stay visible as they slide in and out. The canvas covers the window and
+     bleeds 1.2% past it so no gap can show under the frame's lip. The frame is
+     nearly full width on purpose (its border is thick), and shrinks on short
+     screens so a run still fits without scrolling: the frame is 1.153x as
+     tall as it is wide. */
+  .board-wrap{
+    --frame-w: min(calc(calc(100 * var(--vw)) - 8px), 460px, calc((calc(100 * var(--vh)) - 320px) / 1.153));
+    --frame-w: min(calc(calc(100 * var(--vw)) - 8px), 460px, calc((calc(100 * var(--vh)) - 320px) / 1.153));
+    position: relative;
+    flex: none;
+    width: var(--frame-w);
+    aspect-ratio: 900 / 1038;
+  }
+  .board-wrap canvas{
+    position: absolute;
+    left: 9.44%; top: 10.2%;
+    width: 81.11%;
+    aspect-ratio: 880 / 984;
+    border-radius: 0;
+  }
+  .board-frame{
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    filter: drop-shadow(0 8px 12px rgba(0,0,0,0.4));
+    transition: filter 0.08s ease-out;
+  }
+
+  /* Low-time warning: the old flash was a rectangle around the board, which
+     would ring a frame with rounded, studded edges wrongly. Outline the art. */
+  .board-wrap.flash-warn .board-frame{
+    filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 0 14px rgba(255,255,255,0.85));
+  }
+
+  canvas{
+    display:block;
+    border-radius: 13px;
+    background: #0f0a22;
+    cursor: pointer;
+    touch-action: none;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+
+  /*
+   * The end-of-run screen (index.html #resultScreen), approved from
+   * mockups/round1-results-pause-continue.html: the run backdrop dimmed, the
+   * purse top-left, and one cream panel (css/popups.css) holding the score,
+   * the honest best-score line, three stats, the reward rows and the buttons.
+   */
+  #resultScreen.show{
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* Backgrounds belong on body (DESIGN.md), so the bars beside the stage on
+     a wider screen match; the dim is an oversize box for the same reason. */
+  body:has(#resultScreen.show){
+    background: var(--bg-deep) url("../assets/play_bg.webp") center / cover no-repeat;
+  }
+  #resultScreen.show::before{
+    content: ''; position: fixed; inset: -200vmax; background: rgba(8,14,34,.55);
+  }
+  .res-purse{
+    position: absolute; z-index: 2; left: 14px; top: calc(env(safe-area-inset-top, 0px) + 12px);
+    display: flex; align-items: center; gap: 6px; padding: 3px 14px 3px 4px; border-radius: 999px;
+    background: linear-gradient(#1d3f86,#132c63); border: 3px solid #6fb0ff; box-shadow: 0 3px 0 #0b1d45;
+    font: 800 19px/1 'Baloo 2', sans-serif; color: #fff; font-variant-numeric: tabular-nums;
+  }
+  .res-purse img{ width: 32px; height: 32px; }
+  .res-purse.bump{ animation: resBump .28s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes resBump{ 40%{ transform: scale(1.14); } }
+  .res-panel{ z-index: 1; margin-top: 40px; animation: resIn .5s cubic-bezier(.3,1.3,.5,1) both; }
+  @keyframes resIn{ from{ transform: translateY(70vh); } }
+  /* a beaten record: the screen dims and NEW BEST stamps in over light rays (game.js reveal) */
+  .res-stamp{ position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; visibility: hidden; }
+  .res-stamp::before{ content: ''; position: absolute; inset: -200vmax; background: #000; opacity: 0; }
+  .res-stamp i{ position: absolute; width: 150vmax; height: 150vmax; border-radius: 50%; opacity: 0;
+    background: repeating-conic-gradient(rgba(255,255,255,.4) 0 10deg, rgba(255,255,255,0) 10deg 30deg);
+    -webkit-mask: radial-gradient(closest-side, #000 20%, transparent); mask: radial-gradient(closest-side, #000 20%, transparent); }
+  .res-stamp b{ position: relative; font: 800 64px/1 'Baloo 2', sans-serif; color: #ffd84a; -webkit-text-stroke: 4px #5a2c0c;
+    paint-order: stroke fill; transform: scale(0); text-shadow: 0 5px 0 #5a2c0c; }
+  .res-stamp.on{ visibility: visible; animation: stampHide 0s 2.4s forwards; }
+  .res-stamp.on::before{ animation: stampDim 2.4s ease forwards; }
+  .res-stamp.on i{ animation: stampRays 2.4s ease-out forwards; }
+  .res-stamp.on b{ animation: stampWord 2.4s cubic-bezier(.3,1.7,.5,1) .28s both; }
+  @keyframes stampHide{ to{ visibility: hidden; } }
+  @keyframes stampDim{ 10%, 80%{ opacity: .45; } 100%{ opacity: 0; } }
+  @keyframes stampRays{ 0%{ opacity: 0; transform: rotate(0) scale(.4); } 20%{ opacity: 1; } 80%{ opacity: .8; } 100%{ opacity: 0; transform: rotate(90deg) scale(1); } }
+  @keyframes stampWord{ 0%{ transform: scale(0) rotate(-8deg); } 18%{ transform: scale(1.15) rotate(-4deg); } 30%, 85%{ transform: scale(1) rotate(-4deg); opacity: 1; } 100%{ transform: scale(.9) rotate(-4deg); opacity: 0; } }
+  .res-label{ text-align: center; margin-top: -6px; font: 800 18px/1 'Baloo 2', sans-serif; letter-spacing: 1px;
+    color: #b86a1a; text-transform: uppercase; }
+  .final-score{
+    text-align: center; margin: 4px 0 2px; white-space: nowrap;
+    font: 800 62px/1 'Baloo 2', sans-serif; font-variant-numeric: tabular-nums;
+    background: linear-gradient(#ffcf3f,#ff9a12); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 3px 0 #a3430a) drop-shadow(0 -1px 0 #a3430a) drop-shadow(2px 0 0 #a3430a) drop-shadow(-2px 0 0 #a3430a);
+  }
+  /* data-len (ui.js) is the character count, commas included */
+  .final-score[data-len="9"], .final-score[data-len="10"], .final-score[data-len="11"]{ font-size: 50px; }
+  .final-score[data-len="13"], .final-score[data-len="14"], .final-score[data-len="15"]{ font-size: 42px; }
+  .final-score.landed{ animation: resLand .4s cubic-bezier(.3,1.8,.5,1); }
+  @keyframes resLand{ 40%{ transform: scale(1.12); } }
+  .res-vs{ min-height: 24px; text-align: center; font: 800 16px/1.4 Nunito, sans-serif; color: #7b5a35; }
+  .res-vs b{ color: #e0590c; }
+  .res-newbest{ display: inline-block; padding: 1px 12px; border-radius: 12px;
+    background: linear-gradient(#ff5d8f,#e8306c); box-shadow: 0 3px 0 #a81d4b;
+    font: 800 16px/1.4 'Baloo 2', sans-serif; color: #fff; animation: resWob 1.2s ease-in-out infinite; }
+  @keyframes resWob{ 50%{ transform: rotate(-3deg) scale(1.06); } }
+  .res-chips{ display: flex; justify-content: center; gap: 8px; margin: 10px 0 12px; }
+  .res-chip{ flex: 1; padding: 5px 6px; text-align: center; font: 800 13px/1.15 Nunito, sans-serif; color: #7b5a35; }
+  .res-chip b{ display: block; font: 800 19px/1.2 'Baloo 2', sans-serif; color: #4a3210; }
+  .res-row{ display: flex; align-items: center; gap: 10px; height: 60px; margin: 0 0 8px; padding: 0 12px 0 8px; border-radius: 18px;
+    opacity: 0; transform: translateX(-14px); transition: opacity .25s, transform .3s cubic-bezier(.2,1.5,.4,1); }
+  .res-row[hidden]{ display: none; }
+  .res-row.in{ opacity: 1; transform: none; }
+  .res-row > img{ width: 44px; height: 44px; flex: none; object-fit: contain; }
+  .res-lab{ font: 800 15px/1.1 Nunito, sans-serif; color: #7b5a35; }
+  .res-lab b{ display: block; font: 800 21px/1.1 'Baloo 2', sans-serif; color: #4a3210; }
+  .res-amt{ margin-left: auto; font: 800 26px/1 'Baloo 2', sans-serif; color: #e0590c; font-variant-numeric: tabular-nums; }
+  .res-bar{ position: relative; flex: 1; height: 22px; margin-left: 4px; border-radius: 11px; overflow: hidden;
+    background: #6b4a22; box-shadow: inset 0 2px 3px rgba(0,0,0,.4); }
+  .res-bar > i{ position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 11px; }
+  .res-bar > i.was{ background: rgba(255,255,255,.35); }
+  .res-bar > i.now{ transition: width .9s cubic-bezier(.2,.8,.3,1); box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); }
+  .res-bar > i.pink{ background: linear-gradient(#ff8cc6,#f0569a); }
+  .res-bar > i.blue{ background: linear-gradient(#7fd0ff,#2f8ff0); }
+  .res-bar span{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 800 13px/1 Nunito, sans-serif; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .res-goal{ width: 46px; height: 46px; flex: none; margin-left: 6px; object-fit: contain; }
+  /* The weekly bar is a <button>: live only while its reward waits to be
+     claimed (it opens Events), green once this week's reward is claimed. */
+  button.res-bar{ display: block; padding: 0; border: 0; font: inherit; color: inherit; cursor: default;
+    -webkit-tap-highlight-color: transparent; }
+  .res-bar.ready{ cursor: pointer; box-shadow: inset 0 2px 3px rgba(0,0,0,.4), 0 0 0 2px #ffd23f; }
+  /* 98px of bar beside the chest: 12px keeps "Ready to claim >" on one line */
+  .res-bar.ready span{ font-size: 12px; white-space: nowrap; }
+  .res-bar.ready span::after{ content: '\203A'; margin-left: 3px; font-size: 17px; line-height: 0; }
+  .res-bar.ready:active{ transform: scale(.97); }
+  .res-bar.claimed{ background: linear-gradient(#8ff23a,#3fbf12 60%,#2ea30a); box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); }
+  .res-bar.claimed > i{ display: none; }
+  .res-bar.claimed span{ text-shadow: 0 1px 2px #1f7a06; }
+  /* Daily Dash bonus row: green, with its own COLLECT that stays inside it */
+  .res-row.res-dash{ background: linear-gradient(#e9ffd8,#c9f3a6); box-shadow: inset 0 0 0 3px #7ccf3c; padding-right: 13px; }
+  .res-dash .res-lab{ flex: 1; min-width: 0; color: #3f7a17; }
+  .res-dash .res-lab b{ color: #24520a; font-size: 19px; white-space: nowrap; }
+  .res-dash .res-lab span{ white-space: nowrap; }
+  .res-row .gbtn.res-dash-btn{ flex: none; width: auto; height: 38px; margin-bottom: 4px !important; margin: 0; padding: 0 12px; border-radius: 14px; font-size: 16px; }
+  .res-dash-btn b{ color: #fff6b0; }
+  .res-dash-got{ flex: none; font: 800 22px/1 'Baloo 2', sans-serif; color: #2c8a0c; padding: 0 6px; white-space: nowrap; }
+  /* rows fade in after the count-up; until then they take no taps */
+  .res-row:not(.in){ pointer-events: none; }
+  .res-dash-got[hidden], .res-dash-btn[hidden]{ display: none; }
+  .res-next{ margin: -3px 0 8px; text-align: center; font: 800 13px Nunito, sans-serif; color: #7b5a35; }
+  .res-next[hidden]{ display: none; }
+  .res-next b{ color: #e0590c; }
+  /* double coins landed: the coins row glows and its amount pops */
+  .res-row.dbl{ animation: resDbl .9s ease-out; }
+  .res-row.dbl .res-amt{ animation: resLand .4s cubic-bezier(.3,1.8,.5,1) .7s; }
+  @keyframes resDbl{ 0%{ box-shadow: 0 0 0 0 rgba(255,200,40,.0); } 30%{ box-shadow: 0 0 0 5px rgba(255,200,40,.9), 0 0 22px rgba(255,190,30,.8); } 100%{ box-shadow: 0 0 0 0 rgba(255,200,40,0); } }
+  .res-btns{ display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+  #playAgainBtn:disabled .play-tri{ display: none; }
+  .res-skip{ position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    text-align: center; font: 700 12px Nunito, sans-serif; color: rgba(255,255,255,.75); }
+  .res-skip[hidden]{ display: none; }
+  .res-fly{ position: fixed; z-index: 40; width: 34px; height: 34px; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce){
+    .res-panel, .final-score.landed, .res-newbest, .res-purse.bump{ animation: none; }
+    .res-stamp{ display: none; }
+    .res-row, .res-bar > i.now{ transition: none; }
+  }
+
+  .confetti-container{
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 60;
+  }
+
+  .confetti-piece{
+    position: absolute;
+    top: -20px;
+    width: 8px;
+    height: 14px;
+    opacity: 0.95;
+    animation-name: confettiFall;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+
+  @keyframes confettiFall{
+    0%{ transform: translateY(0) rotate(0deg); opacity: 1; }
+    100%{ transform: translateY(calc(115 * var(--vh))) rotate(720deg); opacity: 0; }
+  }
+
+  .btn{
+    margin-top: 8px;
+    font-family:'Baloo 2', sans-serif;
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: 0.3px;
+    color: #170e2d;
+    background: linear-gradient(180deg, var(--accent-gold), #e2a52f);
+    border: none;
+    border-radius: 12px;
+    padding: 12px 28px;
+    min-height: 46px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(242,193,78,0.35);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:hover{ transform: translateY(-1px); box-shadow: 0 6px 18px rgba(242,193,78,0.45); }
+  .btn:active{ transform: translateY(1px); }
+
+  .diff-buttons{
+    display:flex;
+    gap: 10px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    justify-content:center;
+    width: 100%;
+  }
+
+  .diff-buttons .btn{
+    margin-top: 0;
+    padding: 12px 14px;
+    font-size: 15px;
+    flex: 1 1 90px;
+    min-height: 46px;
+  }
+  .diff-btn{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, rgba(32,20,58,0.92), rgba(10,6,22,0.95));
+    border: 1.5px solid var(--dc);
+    color: var(--dc) !important;
+    text-shadow: 0 0 10px var(--dc);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45), 0 0 18px var(--dg), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .diff-btn:hover{
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45), 0 0 28px var(--dg), inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+  .diff-btn::before{
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--dc);
+    box-shadow: 0 0 6px var(--dc), 0 0 12px var(--dg);
+    margin-right: 10px;
+    flex-shrink: 0;
+  }
+  .diff-btn.easy{ --dc: #4fe6a0; --dg: rgba(79,230,160,0.55); }
+  .diff-btn.normal{ --dc: #6fd0ff; --dg: rgba(111,208,255,0.55); }
+  .diff-btn.hard{ --dc: #ff5d7a; --dg: rgba(255,93,122,0.55); }
+
+  .hint{
+    font-size: 12px;
+    opacity: 0.55;
+    text-align:center;
+    max-width: 340px;
+    line-height: 1.5;
+  }
+
+  .start-screen h2{ color: var(--accent-gold); text-shadow: 0 0 18px rgba(242,193,78,0.4); }
+
+  .settings-title{
+    font-family:'Baloo 2', sans-serif;
+    font-size: 22px;
+    margin: 0 0 2px;
+    color: var(--accent-gold);
+    text-align:center;
+  }
+
+  .setting-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap: 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(138,107,255,0.2);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .setting-text{ display:flex; flex-direction:column; gap: 3px; }
+  .setting-label{ font-size: 14px; font-weight: 700; }
+  .setting-sub{ font-size: 11.5px; opacity: 0.6; line-height: 1.4; }
+
+  .switch{ position:relative; display:inline-block; width:42px; height:24px; flex-shrink:0; }
+  .switch input{ opacity:0; width:0; height:0; }
+  .switch-track{
+    position:absolute; inset:0;
+    background: #3a2c60;
+    border-radius: 999px;
+    transition: background 0.15s ease;
+    cursor:pointer;
+  }
+  .switch-thumb{
+    position:absolute;
+    top: 3px; left: 3px;
+    width: 18px; height: 18px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.15s ease;
+  }
+  .switch input:checked + .switch-track{ background: var(--emerald); }
+  .switch input:checked + .switch-track .switch-thumb{ transform: translateX(18px); }
+
+/* The engine positions the fingertip on the live canvas chain. */
+.ftue{ position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.ftue[hidden]{ display: none; }
+.ftue-hand{
+  position: absolute; width: 22%; transform-origin: 12% 12%;
+  filter: drop-shadow(0 6px 8px rgba(0,0,0,.4));
+}
+.ftue-tip{
+  position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%);
+  margin: 0; padding: 8px 16px; border-radius: 18px;
+  background: rgba(11,26,46,.86); border: 3px solid #fff;
+  font: 800 18px/1.15 "Baloo 2", sans-serif; color: #fff; text-align: center;
+  white-space: nowrap;
+}
+
+/* Above the game HUD and effects; the shared dr-back supplies the backdrop. */
+#pauseModal, #continueModal{ z-index: 80; }
+.new-best-banner{
+  position: absolute; z-index: 4; top: 38%; left: 0; width: 100%;
+  text-align: center; pointer-events: none;
+  font: 800 46px/1.2 "Baloo 2", sans-serif; color: #ffcb3d;
+  text-shadow: -2px -2px 0 #fff, 0 -2px 0 #fff, 2px -2px 0 #fff,
+    -2px 0 0 #fff, 2px 0 0 #fff, -2px 2px 0 #fff, 0 2px 0 #fff,
+    2px 2px 0 #fff, 0 5px 0 #103a72;
+  animation: newBestPop 1.4s ease-out both;
+}
+.new-best-banner[hidden]{ display: none; }
+@keyframes newBestPop{
+  0%{ transform: scale(.6); opacity: 0; }
+  18%{ transform: scale(1.08); opacity: 1; }
+  30%, 75%{ transform: scale(1); opacity: 1; }
+  100%{ transform: scale(1); opacity: 0; }
+}
+.new-best-banner.still{ animation: none; }
+@media (prefers-reduced-motion: reduce){ .new-best-banner{ animation: none; } }
+
+/* Stage coordinates keep the spotlight aligned inside the scaled phone. */
+.pink-intro{ position: absolute; inset: 0; z-index: 70; overflow: hidden; touch-action: none; }
+.pink-intro[hidden]{ display: none; }
+.pink-spot{ position: absolute; border-radius: 50%; transform: translate(-50%,-50%);
+  box-shadow: 0 0 0 2000px rgba(9,15,30,.86), inset 0 0 12px #ff8bd9;
+  border: 3px solid #ffb6e6; box-sizing: border-box; }
+.pink-hand{ transform: translate(-12%,-12%); animation: pinkBob 1.2s ease-in-out infinite; pointer-events: none; }
+.pink-tip{ bottom: auto; width: calc(100% - 32px); box-sizing: border-box; white-space: normal;
+  background: #172c4c; font-size: 23px; pointer-events: none; }
+.pink-tip small{ display: block; margin-top: 5px; font: 800 15px/1.3 "Nunito",sans-serif; color: #ffe0f4; }
+.pink-intro.black .pink-spot{ border-color: #fff; box-shadow: 0 0 0 2000px rgba(9,15,30,.86), inset 0 0 12px #9fb4d8; }
+.pink-intro.black .pink-hand{ display: none; }
+.pink-intro.black .pink-tip small{ color: #d6e2ff; }
+.pink-tip em{ display: block; margin-top: 8px; font: 800 14px "Baloo 2",sans-serif; font-style: normal; color: #ffd35c; }
+@keyframes pinkBob{ 50%{ transform: translate(-12%,-12%) translateY(7px); } }
+@media(prefers-reduced-motion: reduce){ .pink-hand{ animation: none; } }
+
+/* While the first-run hand is up the boosters ignore taps (game.js), so they
+   look switched off rather than live. */
+#gameScreen.tutorial-on .powerup-icon-btn{ filter: grayscale(.8) brightness(.85); opacity: .6; pointer-events: none; }

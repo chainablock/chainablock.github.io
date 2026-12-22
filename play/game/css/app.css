@@ -1,0 +1,1514 @@
+/*
+ * The app chrome and its design language: the top purse, the bottom tab bar,
+ * and the card / banner / button primitives every tab is built from.
+ *
+ * The look is the toybox one the mockup calls for - saturated blue ground,
+ * thick white-edged cards, chunky buttons that sit on a visible lip. The lip
+ * is what stops it reading as a web page: every pressable thing has a hard
+ * offset shadow in a darker shade of itself and loses it on :active, so it
+ * physically travels.
+ *
+ * This is a single committed look rather than a light and dark pair. A game
+ * has its own world; it should not repaint itself because the phone is in
+ * night mode. Everything is therefore painted explicitly, never inherited.
+ */
+
+:root{
+  /* ground */
+  --sky-top:   #45BDF2;
+  --sky-mid:   #2B8EDC;
+  --sky-deep:  #1A5FB4;
+  --nav-ink:   #103A72;
+
+  /* Near-black navy, not the nav blue. In the mockup the purse chips read as
+     holes punched in the art, and that is what keeps them legible over both
+     the sky and the grass without a plate behind them. */
+  --chip-ink:  #0B1A2E;
+  /* The painted outline on white text that sits directly on the art. */
+  --tag-out:   #13418C;
+
+  /* surfaces */
+  --card:      #FFFFFF;
+  --card-sub:  #EDF4FC;
+  --card-edge: #C6DCF2;
+
+  /* text */
+  --ink:       #16365F;
+  --ink-soft:  #6E8CB5;
+  --on-dark:   #FFFFFF;
+
+  /* accents */
+  --gold:      #FFCB3D;
+  --gold-deep: #E08A0B;
+  --gold-lip:  #A85F04;
+
+  --green:     #5FD13F;
+  --green-deep:#37A521;
+  --green-lip: #247613;
+
+  --red:       #FF5B5B;
+  --red-deep:  #D93131;
+  --red-lip:   #9E1F1F;
+
+  --blue:      #43A8F5;
+  --blue-deep: #1C74CC;
+  --blue-lip:  #14528F;
+
+  /* the outline that makes art read as a sticker */
+  --stroke: 3px;
+
+  /* ---------- control scale ----------
+     Every tappable thing sizes from these, so the whole set moves together
+     instead of drifting apart one hand-picked number at a time.
+
+     They are clamp(floor, fluid, ceiling), not percentages. A percentage
+     resolves against the parent, and the parent here is the app frame - which
+     was pinned to 480px on every device, so a percentage would have produced
+     the exact same button on an iPhone SE and a 12.9" iPad. The frame now
+     grows (see .stage in base.css) and these track the viewport directly.
+
+     The floor is 44px wherever a finger lands on it, which is the minimum
+     tap target in both Apple's HIG and Material. The ceiling stops a tablet
+     from rendering a button the size of a fist. */
+  --ctl-h:      clamp(46px, calc(11.8 * var(--vw)), 62px);   /* primary button      */
+  --ctl-h-sm:   clamp(44px,  calc(9.8 * var(--vw)), 54px);   /* secondary / price   */
+  --ctl-h-xs:   clamp(38px,  calc(9.7 * var(--vw)), 48px);   /* purse chip, gear    */
+  --ctl-fs:     clamp(17px,  calc(4.3 * var(--vw)), 22px);
+  --ctl-fs-sm:  clamp(15px,  calc(3.8 * var(--vw)), 19px);
+  --ctl-fs-xs:  clamp(11px,  calc(2.9 * var(--vw)), 14px);
+  --ctl-icon:   clamp(20px,  calc(5.1 * var(--vw)), 26px);   /* icon inside a button */
+  --chip-icon:  clamp(26px,  calc(6.7 * var(--vw)), 34px);   /* coin/gem in the purse */
+  --ctl-icon-sm:clamp(17px,  calc(4.4 * var(--vw)), 22px);
+
+  --pad: 16px;
+  --radius: 20px;
+  /* No --tabbar-h: the bar is as tall as its tiles plus its padding, and a
+     fixed height would have to be kept in step with them by hand. */
+}
+
+/* ===================================================================
+   Frame: purse on top, tabs in the middle, nav at the bottom.
+   The middle is the only thing that scrolls, so the chrome never
+   slides away mid-swipe.
+   =================================================================== */
+
+#app{
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  /* The frame is the edge of the phone; nothing legitimately paints outside
+     it. Kept after the blurred fill layer it was added for went away - a
+     frame that clips is right on its own merits. */
+  overflow: hidden;
+  /* The sky moved to <body> (below) so it fills the real screen, not just
+     the scaled stage - otherwise it painted over the home art now that the
+     art is a viewport layer, and it left flat navy in the stage's side
+     bars on every tab that isn't home. The frame itself is transparent. */
+  background: transparent;
+}
+
+/* The base layer of every tab screen, on the real viewport so it reaches the
+   stage's side bars. The home art covers it on home; the other three tabs
+   show it directly. A run replaces it with its own backdrop, below. */
+body{
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 45%, var(--sky-deep) 100%);
+}
+
+/* A run takes the whole screen - the purse and the tab bar would only be
+   somewhere to misfire a tap while playing. */
+body.in-game #app{ display: none; }
+
+/* The run's backdrop. It paints on <body>, which is the full viewport, and the
+   board, HUD and power-ups are all drawn on top of it. */
+body.in-game{
+  background: var(--bg-deep) url("../assets/play_bg.webp") center / cover no-repeat;
+}
+
+/* ---------- the home art, which belongs to the frame ----------
+   Full bleed, starting at the very top of the frame rather than under the
+   purse: a flat blue band above the art was the one thing that gave away
+   that this is a web page with a header on it. It is a frame child so it
+   can reach up behind the chips, and only the home tab shows it. */
+.home-bg, .tab-bg, .shop-bg, .castle-bg, .events-bg{
+  /* fixed, not absolute, and outside .stage - see the comment in index.html.
+     It covers the real viewport so the scaled stage's side bars show the
+     world instead of flat navy. */
+  /* top/left/width/height rather than inset:0: a fixed box is sized by the
+     layout viewport, which on an iOS home-screen PWA stops 59pt above the
+     bottom of the screen. --app-h (js/fit.js) is the screen. */
+  position: fixed; top: 0; left: 0; z-index: 0;
+  width: 100%; height: var(--app-h, 100%);
+  /* The art is 1696x2528 - a 0.67 aspect, wider than every device this ships
+     to in portrait (the narrowest frame is an iPad mini's 0.60, and rotation
+     is locked off - see RELEASE.md). So `cover` crops a little off the sides
+     and can never letterbox, which is the whole reason the art was widened:
+     the previous 0.41 art was narrower than every device, so it had to either
+     lose the top and bottom to `cover` or show bars under `contain`. There is
+     no third option in CSS - you cannot invent pixels that are not in a file.
+
+     Centred, not biased upward: with the frame narrower than the art it is
+     the sides that get trimmed now, never the sky or the grass. */
+  object-fit: cover; object-position: center;
+  user-select: none; -webkit-user-drag: none;
+}
+
+/* Deliberately almost nothing. Every scrim heavy enough to "help" the text
+   also greyed the whole castle out, which is what made this read dimmer
+   than the mockup. The chips and the labels carry their own contrast - dark
+   bodies, painted outlines - so the art does not have to be dimmed for them. */
+/* fixed with the art they sit on, and behind the stage with it */
+.scrim-top, .scrim-bottom{ position: fixed; left: 0; right: 0; z-index: 0; }
+.scrim-top{
+  top: 0; height: calc(var(--app-h, 100vh) * .22);
+  background: linear-gradient(180deg, rgba(4,26,58,.28), rgba(4,26,58,0));
+}
+/* Hung off the top, like .home-bg, so it ends with the art and not 59pt
+   above it - `bottom: 0` is the layout viewport's bottom, not the screen's. */
+.scrim-bottom{
+  top: calc(var(--app-h, 100vh) * .70); height: calc(var(--app-h, 100vh) * .30);
+  background: linear-gradient(180deg, rgba(6,26,52,0), rgba(6,26,52,.34));
+}
+
+.home-bg, .tab-bg, .shop-bg, .castle-bg, .events-bg, .scrim-top, .scrim-bottom{
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s ease;
+}
+body.on-home .home-bg,
+body.on-home .scrim-top,
+body.on-home .scrim-bottom{ opacity: 1; }
+
+/* Every screen that is not Home. The scrims come with it: the purse chips
+   sit on open sky here too, and that is what they were for. */
+body:not(.on-home):not(.in-game) .tab-bg,
+body:not(.on-home):not(.in-game) .scrim-top,
+body:not(.on-home):not(.in-game) .scrim-bottom{ opacity: 1; }
+
+/* The shop sits on its own parchment map (shop_bg.webp, Tomas's art, 853x1844 -
+   the frame's own 0.46 aspect, so `cover` barely trims it on a phone). It is
+   fixed, so the cards scroll over the map rather than the map scrolling. The
+   sky and its scrims go: the parchment is light and needs no darkening. */
+body.on-shop:not(.in-game) .shop-bg{ opacity: 1; }
+/* :not(.in-game) is only for weight - it has to outrank the rule above. */
+body.on-shop:not(.in-game) .tab-bg,
+body.on-shop:not(.in-game) .scrim-top,
+body.on-shop:not(.in-game) .scrim-bottom{ opacity: 0; }
+
+/* The castle board does the same with its painted lawn (852x1846, the same
+   shape again). */
+body.on-castle:not(.in-game) .castle-bg{ opacity: 1; }
+/* Unlike the other backdrops this one is contain, never cover: it stays at the
+   stage's scale, top-aligned, so the bricks cut off in the art stay hidden
+   behind the board on every screen. Scaled up by cover, they slide out from
+   behind it along with the painted-in lawn. Spare height is more lawn; a
+   tablet's side bars are the art's own sky and lawn colours. A notch moves the
+   art down (see #castleScreen below), so this moves with it.
+
+   The Events tab stands in the same painting, for the same reason: its board
+   hides the painted-in lawn only while the art stays at this scale. Its file
+   is the scene before it was moved up for the castle board's banner, which
+   left a soft patch top left that only the banner and Events pill cover. */
+.castle-bg, .events-bg{
+  top: calc(max(var(--sa-top) - 10px, 0px) * var(--k, 1));
+  object-fit: contain; object-position: center top;
+  background: linear-gradient(180deg, #0486FD 0%, #27B1FB 8%, #94E4FE 15%, #64BD0F 20%);
+  /* Moved down under a notch, the art's top edge used to meet a flat band
+     of a slightly different blue (a visible seam). Now its top 48px fade
+     into the body, painted the art's own top-row blue below. */
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 48px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 48px);
+}
+/* An iPad: the stage is as wide as the screen (js/fit.js), so this art is
+   cover like every other backdrop. Its columns are capped (--col below), so
+   the boards stay narrow enough to hide what the art hides on a phone. */
+.wide .castle-bg, .wide .events-bg{ object-fit: cover; background: none; }
+/* What shows above the Events and castle art: the art's top-row average. */
+body:not(.in-game){ background: #0486FD; }
+body.on-events:not(.in-game) .events-bg{ opacity: 1; }
+body.on-castle:not(.in-game) .tab-bg,
+body.on-castle:not(.in-game) .scrim-top,
+body.on-castle:not(.in-game) .scrim-bottom,
+body.on-events:not(.in-game) .tab-bg,
+body.on-events:not(.in-game) .scrim-top,
+body.on-events:not(.in-game) .scrim-bottom{ opacity: 0; }
+
+/* A run keeps body.on-home set, and the art is no longer inside #app for
+   `body.in-game #app{display:none}` to take away with it - so it has to be
+   hidden here, or the castle shows through instead of the run backdrop. */
+body.in-game .home-bg,
+body.in-game .tab-bg,
+body.in-game .scrim-top,
+body.in-game .scrim-bottom{ opacity: 0; }
+
+.topbar{
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: max(10px, var(--sa-top)) var(--pad) 10px;
+  position: relative; z-index: 6;
+}
+
+.tabbody{
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  /* Above the art, below the purse and the bar. */
+  z-index: 2;
+}
+
+/* Each tab is its own scroll container, so switching tabs keeps the place
+   you were at in the last one. */
+.tab{
+  position: absolute; inset: 0;
+  display: none;
+  overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch;
+  padding: 4px var(--pad) calc(var(--pad) + 8px);
+}
+.tab.show{ display: block; }
+/* Vertical scrolling stays the browser's; a sideways drag is a tab swipe (nav.js). */
+.tab{ touch-action: pan-y; }
+/* A neighbouring page shown beside the current one while the strip pages
+   (nav.js). Hidden tabs are invisible rather than display:none, so showing
+   one again does not replay its entrance animations - the Home wordmark
+   used to zoom in again every time a swipe brought Home back. */
+.tab{ display: block; visibility: hidden; pointer-events: none; }
+.tab.show, .tab.peek{ visibility: visible; pointer-events: auto; }
+/* The new tab slides in from the side it sits on in the bar (nav.js). */
+.tab.slide-from-r{ animation: tabInR .24s cubic-bezier(.2,.9,.3,1); }
+.tab.slide-from-l{ animation: tabInL .24s cubic-bezier(.2,.9,.3,1); }
+@keyframes tabInR{ from{ transform: translateX(22%); opacity: 0; } }
+@keyframes tabInL{ from{ transform: translateX(-22%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce){ .tab.slide-from-r, .tab.slide-from-l{ animation: none; } }
+
+/* On Shop and Events the bar floats over the page instead of ending it, so
+   the cards scroll all the way to the bottom of the screen and slide under
+   the bricks (on Tomas's request; body.bar-floats, set by nav.js). Taken out
+   of the flex column, the bar lets .tabbody grow down to the frame's bottom
+   edge; left/right 0 with the bar's own max-width and auto margins keeps it
+   centred as before. */
+body.bar-floats .tabbar{ position: absolute; left: 0; right: 0; bottom: 0; }
+/* ...and the page reserves the bar's height at its foot, so the last card
+   can still scroll clear of it. That height is the bar's width (the frame,
+   capped at 500px) x 280/941 from the art, plus a 10px gap. A padding
+   percentage is of the containing block's width, which here is the frame's. */
+body.bar-floats .tab{ padding-bottom: calc(min(100%, 500px) * 280 / 941 + 10px); }
+
+/* The purse row floats the same way at the top, so the cards scroll up to
+   the very top of the screen and pass under the chips and the gear. The
+   page reserves the row's height at its head instead: the row's own top
+   padding, the tallest thing in it (chips and gear are all --ctl-h-xs) and
+   its 10px bottom padding, plus the 4px the tab already had. */
+body.bar-floats .topbar{ position: absolute; top: 0; left: 0; right: 0; }
+body.bar-floats .tab{ padding-top: calc(max(10px, var(--sa-top)) + var(--ctl-h-xs) + 10px + 4px); }
+
+/* ---------- purse ---------- */
+
+/* The rim is a hairline of light and there is no drop lip - a purse chip is
+   a readout, not something you press. */
+/* The purse pill is drawn in CSS, not shipped as art, because the number in
+   the middle is live - it changes every run. The source artwork had a "0"
+   and the + painted into it; ship that as one image and the coin count reads
+   zero forever. So the art was sliced into its three live parts (coin, gem,
+   +) and the frame rebuilt here: bright blue rim, dark navy well, which is
+   what the artwork has. */
+.chip{
+  display: flex; align-items: center; gap: 6px;
+  height: var(--ctl-h-xs); padding: 0 3px;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #16295C 0%, #0B1838 100%) padding-box,
+    linear-gradient(180deg, #8ED2FF 0%, #2B8FFF 38%, #1257C4 100%) border-box;
+  border: 3px solid transparent;
+  box-shadow:
+    inset 0 2px 6px rgba(0,0,0,.6),
+    0 0 0 1px rgba(8,26,64,.85),
+    0 0 10px rgba(43,143,255,.35),
+    0 2px 7px rgba(0,0,0,.4);
+}
+.chip-icon{
+  width: var(--chip-icon); height: var(--chip-icon); object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.45));
+}
+.chip b{
+  min-width: 26px; text-align: center; padding: 0 2px;
+  /* Sized against the artwork, not the other small labels: in the reference
+     the count is about as tall as the coin beside it. --ctl-fs-xs is for
+     tab captions and left this reading as a footnote. */
+  font: 800 clamp(15px, calc(3.9 * var(--vw)), 19px)/1 "Baloo 2", sans-serif; color: #fff;
+  /* tabular figures so the pill does not twitch as the count ticks up */
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0,0,0,.45);
+}
+/* A real button wrapping the + art, so it keeps its own hit area and press
+   state. The art is decorative; the accessible name is on the button. */
+.chip-plus{
+  display: grid; place-items: center;
+  width: var(--chip-icon); height: var(--chip-icon);
+  padding: 0; border: none; background: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .09s ease;
+}
+.chip-plus img{
+  width: 100%; height: 100%; object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.45));
+}
+.chip-plus:active{ transform: translateY(2px) scale(.94); }
+/* Invisible tap pads (see the note at the end of popups.css): small phones
+   shrank these under 44pt. */
+.chip-plus, .gear{ position: relative; }
+.chip-plus::after{ content:''; position:absolute; inset:-14px; border-radius:50%; }
+.gear::after{ content:''; position:absolute; inset:-12px; border-radius:50%; }
+
+/* Pushed to the far end of the purse row, which is where the mockup puts it
+   and where a thumb reaches on a phone. */
+.gear{
+  margin-left: auto;
+  width: var(--ctl-h-xs); height: var(--ctl-h-xs); padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  border-radius: 50%;
+  background: var(--chip-ink);
+  border: 1.5px solid rgba(120,180,240,.40);
+  box-shadow: 0 2px 6px rgba(0,0,0,.35);
+  transition: transform .18s ease;
+}
+.gear svg{ width: calc(var(--ctl-h-xs) * .56); height: calc(var(--ctl-h-xs) * .56); fill: #fff; }
+.gear:active{ transform: translateY(2px) rotate(40deg); }
+
+/* ---------- bottom tab bar ---------- */
+
+/* The bar is one painted drawing cut into three vertical slices, one per
+   tab. The slices abut, and the red base plate runs straight through the
+   cuts, so a plain flex row puts the picture back together with no seam to
+   disguise - which is why there is no gap, no padding between them and no
+   background of its own here. The art is the bar.
+
+   The flex-grow numbers are the slice widths in the source file (331 + 278
+   + 332 = 941), and the aspect-ratios are those widths over the shared
+   280px height. They are the one thing in this block that may not be
+   nudged by eye: change a number and the plate steps at the join.
+
+   Capped rather than full-bleed on a tablet. The art is 941x280, so a bar
+   that spans a 680px frame is 202px tall - a fifth of the screen given to
+   navigation. 500px holds it near the ~110px it comes out at on a phone. */
+.tabbar{
+  flex: 0 0 auto;
+  display: flex; align-items: flex-end; gap: 0;
+  width: 100%; max-width: 500px; margin-inline: auto;
+  /* Fills the bottom of the screen edge to edge (on Tomas's request,
+     2026-10-30). The red plate in the art stops 9-10px (of 941) short of
+     each side and rounds off over its last ~20 rows (of 280), which left a
+     notch at both bottom corners. So the bar is drawn 2.6% larger - enough
+     to push the plate's sides past the frame, which clips them - and sunk
+     so row 257, the last one before the rounding starts, sits on the bottom
+     edge: 23 rows, 8.2% of the bar's height, x 1.026 once scaled = 8.4%.
+     Scaled from the bottom centre so it grows up and out, not down. There
+     used to be 6 design units of padding here to lift it off the edge.
+
+     No safe-area padding either. It used to reserve the full home
+     indicator (34pt, 38 design units once divided by --k) below the art, and
+     on a phone that reads as a band of empty sky under the bar - which is
+     what it looked like on an iPhone 16. The art already carries its own
+     clearance: below the bricks there are 41px of plain base plate and 8px
+     of transparent margin in a 280px-tall source, 23 design units once the
+     bar is drawn at 440 wide. The home indicator is a thin pill sitting
+     roughly 8-13pt off the bottom, so it lands on that plate and never on a
+     brick. */
+  padding-bottom: 0;
+  transform: translateY(8.4%) scale(1.026);
+  transform-origin: 50% 100%;
+  position: relative; z-index: 6;
+}
+
+.tabbtn{
+  position: relative;
+  min-width: 0; padding: 0; border: none; background: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tabbtn[data-tab="shopScreen"]  { flex: 331 1 0; aspect-ratio: 331 / 280; }
+.tabbtn[data-tab="homeScreen"]  { flex: 278 1 0; aspect-ratio: 278 / 280; }
+.tabbtn[data-tab="eventsScreen"]{ flex: 332 1 0; aspect-ratio: 332 / 280; }
+
+.tabbtn img{
+  position: absolute; inset: 0;
+  display: block; width: 100%; height: 100%;
+  user-select: none; -webkit-user-drag: none;
+  transition: opacity .18s ease, filter .12s ease;
+}
+
+/* The live tab is the only brick with its colour on; the other two are the
+   same drawing with the brick greyed and the base plate left alone, so the
+   red runs unbroken across all three whichever one is up. Nothing moves:
+   lifting a brick would carry its piece of the plate with it and tear a
+   notch in the bar. */
+.tab-on { opacity: 0; z-index: 1; }   /* on top, so mid-swipe it fades over a solid grey one */
+.tabbtn.is-active .tab-on { opacity: 1; }
+.tabbtn.is-active .tab-off{ opacity: 0; }
+
+/* A pool of warm light under the lit brick that slides along the bar with
+   the finger while the pages move (nav.js sets left; on request,
+   2026-11-05, "the highlight moves at the same rate as the swipe"). It is
+   behind the art, showing round the brick's studs - light, not a
+   lift, so the plate never tears. Hidden on Settings,
+   where no brick is lit. */
+.tab-glow{
+  position: absolute; z-index: -1; pointer-events: none;
+  left: 50%; bottom: 18%; width: 46%; height: 125%;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(255,244,170,.95), rgba(255,214,90,.55) 45%, rgba(255,200,60,0) 100%);
+  transition: left .24s cubic-bezier(.2,.9,.3,1), opacity .18s ease;
+}
+body.on-settings .tab-glow{ opacity: 0; }
+
+/* Brightness rather than a nudge, for the same reason: a transform on one
+   slice opens a gap at the seam. */
+.tabbtn:hover img  { filter: brightness(1.08); }
+.tabbtn:active img { filter: brightness(1.2); }
+
+/* Settings has no brick. It lives on the gear in the purse row, so the gear
+   has to light up the way a tab would or there is no telling which screen
+   you are on. */
+body.on-settings .gear{
+  background: #2E7FD4;
+  border-color: #fff;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35), 0 0 14px rgba(111,195,255,.55);
+}
+
+/* ===================================================================
+   Primitives
+   =================================================================== */
+
+/* The screen title, as the sign hanging over the shop rather than a
+   heading. Gold by default; each tab may recolour it. */
+/* A screen title painted as art rather than drawn as a plate - the 3D
+   lettering is not something CSS can do. One image per screen name; the
+   CSS .banner below is still used by Settings. */
+.plate{
+  display: block; margin: 6px auto 14px;
+  width: min(62%, 258px); height: auto;
+  filter: drop-shadow(0 6px 10px rgba(0,0,0,.28));
+}
+
+.banner{
+  position: relative;
+  margin: 8px auto 16px;
+  padding: 9px 30px;
+  width: fit-content; max-width: 100%;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--gold), var(--gold-deep));
+  border: var(--stroke) solid #fff;
+  box-shadow: 0 5px 0 var(--gold-lip), 0 10px 20px rgba(0,0,0,.25);
+  font: 800 26px/1 "Baloo 2", sans-serif;
+  letter-spacing: 1.5px; color: #fff;
+  text-shadow: 0 3px 0 rgba(0,0,0,.28);
+}
+.banner.red{
+  background: linear-gradient(180deg, #FF7B7B, var(--red-deep));
+  box-shadow: 0 5px 0 var(--red-lip), 0 10px 20px rgba(0,0,0,.25);
+}
+
+/*
+ * The shop, built to art-source/shop_mockup.png (940px wide; the stage is
+ * 440, so everything here is the mockup's measurement x 0.468, in stage px).
+ *
+ * The awning and the three Boosters cards are cut straight out of that
+ * picture - see "The shop" in DESIGN.md for how. Only what changes is live:
+ * the "You own" counts, and the price buttons, each its own cut of the same
+ * art laid exactly over its painted twin so it can turn grey when you can't
+ * afford it. One scrolling page: Boosters, then Coins, then Gems.
+ */
+.shop-awning{
+  display: block;
+  /* assets/shop_awning.webp: Tomas's standalone awning (art-source/
+     shop_awning_v2.png, white background cut away, scaled to 900px) */
+  width: 290px; height: auto;
+  margin: 0 auto 6px;
+  user-select: none; -webkit-user-drag: none;
+  filter: drop-shadow(0 6px 8px rgba(0,0,0,.22));
+}
+
+/* The painted cards. Each is sized by its width; the art sets the height. */
+.shop-card{ position: relative; }
+.shop-card-art{
+  display: block; width: 100%; height: auto;
+  user-select: none; -webkit-user-drag: none;
+}
+.shop-bundle{ width: 364px; margin: 0 auto; }               /* 778 x 0.468 */
+.shop-pair{
+  display: flex; justify-content: center; gap: 3px;
+  margin-top: 6px;
+}
+.shop-freeze, .shop-bomb{ width: 177px; }                    /* 924 mockup px wide */
+
+/* The price buttons, at their painted spot as a share of each card. */
+.shop-buy{
+  position: absolute;
+  left: var(--b-l); top: var(--b-t); width: var(--b-w); height: var(--b-h);
+  padding: 0; border: 0; background: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .09s ease, filter .09s ease;
+}
+.shop-buy img{ display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.shop-buy:active{ transform: translateY(2px) scale(.985); }
+/* Can't afford it: the same button, in grey. Opaque, so the painted green
+   one underneath never shows through. */
+.shop-buy:disabled{ cursor: default; transform: none; }
+.shop-buy:disabled img{ filter: grayscale(1) brightness(.92); }
+
+/* The Starter Bundle is coins-only now: one live button over the painted
+   coin-and-gem pair. It must cover all of that painted green pill, white rim
+   and dark edge included (6.67% to about 95.5% across, 72.6% to 90.5% down),
+   or a sliver shows beside it when it greys out. */
+.shop-bundle .gbtn.shop-bundle-one{ position: absolute; left: 6.45%; top: 68.6%; width: 89.25%; height: 25.7%;
+  border-radius: 18px; font-size: 26px; gap: 8px; }
+.shop-bundle-one img{ width: 30px; height: 30px; }
+.shop-freeze, .shop-bomb{ --b-l: 5.30%; --b-t: 75.69%; --b-w: 89.50%; --b-h: 20.18%; --o-l: 21.54%; --o-w: 57.03%; }
+
+/* "You own N". The pill is painted, left empty in the art, so only the words are
+   drawn here: white on the blue, the count in navy. */
+.shop-owned{
+  position: absolute;
+  left: calc(var(--o-l) - 1px); width: calc(var(--o-w) + 2px);
+  top: 66.25%; height: 9.37%;
+  display: flex; align-items: center; justify-content: center; gap: .28em;
+  padding-top: 1px;
+  font: 800 15px/1 "Baloo 2", sans-serif; color: #fff;
+  white-space: nowrap;
+  text-shadow: 1px 0 0 #0B3C9C, -1px 0 0 #0B3C9C, 0 1px 0 #0B3C9C, 0 -1px 0 #0B3C9C;
+}
+.shop-owned b{
+  font-weight: 800; font-variant-numeric: tabular-nums;
+  font-size: 18px; color: #0B2A78;
+  text-shadow: 1px 0 0 #fff, -1px 0 0 #fff, 0 1px 0 #fff, 0 -1px 0 #fff;
+}
+
+/*
+ * Settings, built to art-source/settings_mockup.png (941px wide, so every
+ * size here is a mockup measurement x 0.4676, in stage px).
+ *
+ * The banner and both panels are cut out of the mockup - icons, titles and
+ * the lines under them included. Live on top: the three switches (a switch
+ * has to move) and RESET / ERASE (UI.armed swaps their word to confirm).
+ * Each sits exactly over its painted twin, by percentages of its panel.
+ */
+.set-banner{
+  display: block; width: 309px; height: auto;   /* 660 x 0.4676 */
+  margin: 0 auto;
+  user-select: none; -webkit-user-drag: none;
+  filter: drop-shadow(0 6px 8px rgba(0,0,0,.2));
+}
+.set-panel{ position: relative; margin: 0 auto; }
+.set-main  { width: 361px; }                   /* 772 x 0.4676 */
+.set-danger{ width: 377px; margin-top: -3px; } /* 806 x 0.4676 */
+.set-art{ display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+
+/* The switch: cream rim, then a green (on) or grey (off) track with a white
+   knob, in the painted one's colours. The real checkbox covers the whole
+   switch, invisible, so the tap and the keyboard both work. */
+.set-switch{
+  position: absolute; left: 70.73%; width: 21.11%; height: 13.73%; top: var(--t);
+  border-radius: 999px; cursor: pointer;
+  background: linear-gradient(180deg, #F4E9CC, #E4DEBC);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.12), 0 1px 0 rgba(255,255,255,.6);
+  -webkit-tap-highlight-color: transparent;
+}
+.set-sound { --t: 19.91%; }
+.set-vibe  { --t: 45.83%; }
+.set-motion{ --t: 72.38%; }
+.set-switch input{
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; opacity: 0; cursor: inherit; z-index: 1;
+}
+.set-track{
+  position: absolute; inset: 11.2% 6.1%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #8F9CAA 0%, #97A3AF 50%, #A9B3BB 100%);
+  border: 2px solid #6B7682;
+  box-shadow: inset 0 3px 4px rgba(0,0,0,.18);
+  transition: background .18s ease, border-color .18s ease;
+}
+.set-knob{
+  position: absolute; top: 50%; left: 3%;
+  height: 88%; aspect-ratio: 1;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #FFFFFF 0%, #F3F5F7 55%, #DCE1E6 100%);
+  box-shadow: 0 2px 3px rgba(0,0,0,.3);
+  transition: left .18s ease;
+}
+.set-switch input:checked + .set-track{
+  background: linear-gradient(180deg, #91F666 0%, #37DB04 50%, #08B704 100%);
+  border-color: #075E0A;
+}
+.set-switch input:checked + .set-track .set-knob{ left: calc(97% - 88% * 69 / 143); } /* knob width as a share of the track */
+.set-switch input:focus-visible + .set-track{ outline: 3px solid #fff; outline-offset: 2px; }
+/* Disabled: a flat pale grey, fully opaque - any transparency lets the
+   painted (green) switch underneath show through. */
+.set-switch:has(input:disabled){ cursor: default; }
+.set-switch input:disabled + .set-track{ background: #C3CAD1; border-color: #A3ADB7; box-shadow: none; }
+.set-switch input:disabled + .set-track .set-knob{ background: #E6E9EC; box-shadow: none; }
+
+/* "Not available on this device", laid over the painted line under
+   Vibration in the panel's own cream. */
+.set-note{
+  position: absolute; left: 28.6%; top: 51.4%; width: 39.5%; height: 10%;
+  display: flex; align-items: center; padding-left: 1px;
+  background: #FBF4DB;
+  font: 700 12.5px/1.25 "Nunito", sans-serif; color: #697787;
+}
+.set-note[hidden]{ display: none; }   /* an author display outranks [hidden] */
+.set-best-note{ left: 25.5%; top: 39%; width: 37.5%; height: 14.5%; background: #FBF2D3; }
+
+/* RESET / ERASE: the painted pill - cream rim, red body, white word outlined
+   in dark red - redrawn so the word can change to "Sure?" / "Erase all?". */
+.set-red{
+  position: absolute; left: 64.52%; width: 28.29%; height: 21.46%; top: var(--t);
+  padding: 0 4px; border-radius: 999px;
+  border: 5px solid #FBF2D3;
+  background: linear-gradient(180deg, #FB5C5D 0%, #F0262C 45%, #E10818 100%);
+  box-shadow: inset 0 3px 0 rgba(255,255,255,.35), inset 0 -3px 0 rgba(120,0,10,.35), 0 2px 3px rgba(0,0,0,.15);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  font: 800 21px/1 "Baloo 2", sans-serif; letter-spacing: .5px;
+  text-transform: uppercase; color: #fff; white-space: nowrap; padding-top: 3px;
+  text-shadow: 0 2px 0 #870511, 0 -1.5px 0 #870511, 1.5px 0 0 #870511, -1.5px 0 0 #870511,
+               1.2px 1.2px 0 #870511, -1.2px 1.2px 0 #870511, 1.2px -1.2px 0 #870511, -1.2px -1.2px 0 #870511;
+  transition: transform .09s ease;
+}
+.set-red:active{ transform: translateY(2px) scale(.98); }
+.set-reset{ --t: 29.87%; }
+.set-erase{ --t: 64.16%; }
+/* armed: asking for the second tap - a smaller word so "Erase all?" fits, and
+   a pulse (shell.css's armedPulse is for .btn3d) */
+.set-red.armed{ font-size: 14px; animation: setArmed .9s ease-in-out infinite; }
+@keyframes setArmed{ 50%{ transform: scale(1.05); } }
+@media (prefers-reduced-motion: reduce){
+  .set-red.armed{ animation: none; }
+  .set-knob, .set-track{ transition: none; }
+}
+
+/* The mockup's footer: a white line with a navy outline, on the scenery. */
+#settingsScreen .version{
+  margin: 8px 0 0;
+  font: 800 12.5px/1.3 "Baloo 2", sans-serif; color: #fff;
+  text-shadow: 0 1.5px 0 #1D2F6B, 0 -1px 0 #1D2F6B, 1px 0 0 #1D2F6B, -1px 0 0 #1D2F6B;
+}
+
+/* A chevron, for a row that leads somewhere. */
+.chev{
+  flex: 0 0 auto;
+  width: 9px; height: 9px;
+  border-right: 3px solid var(--card-edge);
+  border-bottom: 3px solid var(--card-edge);
+  transform: rotate(-45deg);
+}
+
+.card{
+  background: var(--card);
+  border: var(--stroke) solid #fff;
+  border-radius: var(--radius);
+  box-shadow: 0 5px 0 rgba(12,50,100,.28), 0 12px 24px rgba(0,0,0,.18);
+  padding: 14px;
+}
+.card + .card{ margin-top: 14px; }
+
+.card-title{
+  margin: 0 0 2px;
+  font: 800 17px/1.2 "Baloo 2", sans-serif; color: var(--ink);
+}
+.card-sub{
+  margin: 0;
+  font: 600 12.5px/1.45 "Nunito", sans-serif; color: var(--ink-soft);
+}
+
+/* Section label above a group of cards, sitting on the blue ground. */
+.group-label{
+  margin: 20px 2px 10px;
+  font: 800 13px/1 "Nunito", sans-serif;
+  letter-spacing: 1.4px; text-transform: uppercase;
+  color: rgba(255,255,255,.92);
+  text-shadow: 0 2px 4px rgba(0,0,0,.3);
+}
+.group-label:first-child{ margin-top: 6px; }
+
+/*
+ * Chunky button. The lip (a hard offset shadow, no blur) is the whole
+ * trick - it is what the button appears to sit on, and dropping it on
+ * :active is what makes the press feel physical rather than animated.
+ */
+.btn3d{
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: var(--ctl-h); padding: 0 clamp(22px, calc(5.6 * var(--vw)), 30px);
+  border: var(--stroke) solid #fff; border-radius: 999px;
+  cursor: pointer;
+  font: 800 var(--ctl-fs)/1 "Baloo 2", sans-serif; letter-spacing: .4px;
+  color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.25);
+  background: linear-gradient(180deg, #7FE45F, var(--green-deep));
+  box-shadow: 0 5px 0 var(--green-lip), 0 9px 18px rgba(0,0,0,.2);
+  transition: transform .09s ease, box-shadow .09s ease, filter .15s ease;
+}
+/* The highlight band across the top half, which is what stops a flat
+   gradient from looking like a flat gradient. */
+.btn3d::before{
+  content: ""; position: absolute; left: 5%; right: 5%; top: 7%; height: 38%;
+  border-radius: 999px; background: rgba(255,255,255,.28); pointer-events: none;
+}
+.btn3d:active{
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--green-lip), 0 4px 10px rgba(0,0,0,.2);
+}
+.btn3d:disabled{
+  cursor: default; filter: grayscale(.75) brightness(.9); opacity: .65;
+  transform: none; box-shadow: 0 5px 0 var(--green-lip);
+}
+.btn3d img{ width: var(--ctl-icon); height: var(--ctl-icon); }
+
+.btn3d.gold{
+  background: linear-gradient(180deg, var(--gold), var(--gold-deep));
+  box-shadow: 0 5px 0 var(--gold-lip), 0 9px 18px rgba(0,0,0,.2);
+}
+.btn3d.gold:active{ box-shadow: 0 1px 0 var(--gold-lip), 0 4px 10px rgba(0,0,0,.2); }
+
+.btn3d.blue{
+  background: linear-gradient(180deg, var(--blue), var(--blue-deep));
+  box-shadow: 0 5px 0 var(--blue-lip), 0 9px 18px rgba(0,0,0,.2);
+}
+.btn3d.blue:active{ box-shadow: 0 1px 0 var(--blue-lip), 0 4px 10px rgba(0,0,0,.2); }
+
+.btn3d.red{
+  background: linear-gradient(180deg, #FF7B7B, var(--red-deep));
+  box-shadow: 0 5px 0 var(--red-lip), 0 9px 18px rgba(0,0,0,.2);
+}
+.btn3d.red:active{ box-shadow: 0 1px 0 var(--red-lip), 0 4px 10px rgba(0,0,0,.2); }
+
+/* Small variant used as a price tag inside a row. */
+.btn3d.sm{
+  /* Was 38px tall and content-width, so a row of these came out 68-90px
+     wide and under the tap minimum. Now it clears 44px and holds one width,
+     which is what stops a row of them reading as ragged. */
+  min-height: var(--ctl-h-sm); min-width: clamp(92px, calc(23 * var(--vw)), 116px);
+  padding: 0 14px; font-size: var(--ctl-fs-sm);
+  border-width: 2px;
+}
+.btn3d.sm img{ width: var(--ctl-icon-sm); height: var(--ctl-icon-sm); }
+
+/* The shop sections show stacked - the page scrolls. */
+.shop-cat{ display: block; }
+.shop-cat + .shop-cat{ margin-top: 22px; }
+
+.row3{ position: relative; }
+
+/* A row inside a card: art, text, then an action. */
+.row3{
+  display: flex; align-items: center; gap: 12px;
+}
+/* An author `display: flex` outranks the browser's own [hidden] rule, so a
+   row set hidden from JS would otherwise stay on screen. settings.js hides
+   the vibration row this way on any device without navigator.vibrate. */
+.row3[hidden]{ display: none; }
+.row3 + .row3{
+  margin-top: 12px; padding-top: 12px;
+  border-top: 2px solid var(--card-sub);
+}
+/*
+ * The icon tile. Each one is tinted to its own subject, which is what gives a
+ * list of rows its colour in the mockup - a column of identical grey tiles
+ * reads as a settings list no matter what art is sitting in it.
+ */
+.row3 .thumb{
+  flex: 0 0 auto;
+  width: 54px; height: 54px; border-radius: 16px;
+  display: grid; place-items: center;
+  background: linear-gradient(180deg, #F2F7FD, #DCE9F7);
+  border: 2px solid var(--card-edge);
+  box-shadow: 0 3px 0 rgba(12,50,100,.16);
+}
+.row3 .thumb img{ width: 38px; height: 38px; }
+.row3 .thumb svg{ width: 28px; height: 28px; fill: #fff; }
+
+.thumb.gold  { background: linear-gradient(180deg, #FFD968, var(--gold-deep)); border-color: #C87C08; }
+.thumb.green { background: linear-gradient(180deg, #86E86A, var(--green-deep)); border-color: #2C8318; }
+.thumb.blue  { background: linear-gradient(180deg, #6FC3FF, var(--blue-deep)); border-color: #14528F; }
+.thumb.red   { background: linear-gradient(180deg, #FF8E8E, var(--red-deep)); border-color: #A82525; }
+.thumb.purple{ background: linear-gradient(180deg, #C193F5, #7B3FD1); border-color: #5A2AA0; }
+.thumb.teal  { background: linear-gradient(180deg, #6FE7DA, #17A69A); border-color: #0F7D73; }
+
+/* Warm card, used where the mockup shows the shop's ivory panels. */
+.card.cream{
+  background: linear-gradient(180deg, #FFFDF6, #FFF4DC);
+  border-color: #FFF;
+  box-shadow: 0 5px 0 #C99A3E, 0 12px 24px rgba(0,0,0,.2);
+}
+.card.cream .row3 + .row3{ border-top-color: #F0DFB8; }
+.row3 .grow{ flex: 1 1 auto; min-width: 0; }
+
+.owned{
+  display: inline-block;
+  padding: 1px 7px; border-radius: 999px;
+  background: var(--card-sub); border: 1px solid var(--card-edge);
+  font: 800 11px/1.5 "Nunito", sans-serif; color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A progress bar, used by the weekly challenge. */
+.meter{
+  height: 14px; border-radius: 999px;
+  background: var(--card-sub);
+  border: 2px solid var(--card-edge);
+  overflow: hidden;
+}
+.meter > i{
+  display: block; height: 100%;
+  background: linear-gradient(180deg, #7FE45F, var(--green-deep));
+  border-radius: 999px;
+}
+
+/* A small pill of metadata - a countdown, a status. */
+.pill{
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--card-sub); border: 1px solid var(--card-edge);
+  font: 800 11px/1.5 "Nunito", sans-serif; color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  /* A countdown is one token. Left to wrap, "22h 53m" breaks across two
+     lines as soon as the title beside it is long enough to squeeze it. */
+  white-space: nowrap;
+}
+.pill.gold{
+  background: #FFF2CF; border-color: #F3D68A; color: #8A5B00;
+}
+.pill.green{
+  background: #E2F8DA; border-color: #A9E294; color: #2C7A16;
+}
+
+@media (prefers-reduced-motion: reduce){
+  /* The tab bar no longer animates at all - the live tab is told apart by
+     light, not by movement - so there is nothing left here but the press. */
+  .btn3d, .tabbtn img{ transition: none; }
+}
+
+/*
+ * Event cards.
+ *
+ * The card IS the mockup's own picture. Everything on it is painted -
+ * scenery, title, description, star, chest, corner flag - and only the
+ * three things that have to change are drawn again in CSS on top of where
+ * they already are: the countdown, the meter, and the button.
+ *
+ * That is the whole trick, and it is worth not forgetting. Generating a
+ * clean plate with those parts left out sounds tidier, but a generator will
+ * not give you back the same composition twice, and two rounds of it came
+ * back with the title and illustration moved, the proportions changed, and
+ * no empty room where the controls needed to go. Overlaying the picture you
+ * already approved cannot drift.
+ *
+ * The star and chest are redrawn too, but only for stacking order: the
+ * meter has to cover the painted trough, and the painted star sits on top
+ * of that trough's left cap, so it has to come back above the meter.
+ * Nothing else about them is live.
+ *
+ * Every overlay is positioned by left/right/top/bottom in percentages
+ * measured off the picture, so it tracks the art exactly at any width, and
+ * each card has its own numbers because each picture puts its controls
+ * somewhere different. --- ADDING A CARD: crop it, measure where its
+ * painted controls sit as percentages of the card, and write one block like
+ * the ones at the bottom of this file. No new art needed and nothing here
+ * changes. ---
+ *
+ * None of the three modes exists yet, so they show an honest empty state -
+ * "Not started", a meter at zero, and the button rendered disabled, which
+ * greys it. Real controls showing nothing, rather than painted ones
+ * pretending. When a mode becomes real it is a string, a width, and one
+ * dropped attribute.
+ */
+.ev{
+  position: relative;
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 5px 0 rgba(12,50,100,.28), 0 12px 24px rgba(0,0,0,.18);
+}
+.ev + .ev{ margin-top: 14px; }
+
+/* The picture sets the card's height. The three are different shapes and
+   that is the mockup's doing, not a mistake to normalise away. */
+.ev-art{ display: block; width: 100%; height: auto; }
+
+.ev-timer, .ev-meter, .ev-play, .ev-star, .ev-chest{ position: absolute; }
+
+.ev-timer{
+  left: var(--t-l); right: var(--t-r); top: var(--t-t); bottom: var(--t-b);
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24509B, #12306A);
+  border: 2px solid rgba(255,255,255,.94);
+  box-shadow: 0 2px 0 rgba(0,0,0,.3);
+  font: 800 13px/1 "Baloo 2", sans-serif;
+  color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.35);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ev-timer img{ width: 17px; height: 17px; }
+
+.ev-meter{
+  left: var(--m-l); right: var(--m-r); top: var(--m-t); bottom: var(--m-b);
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 999px;
+  background: #12306A;
+  border: 3px solid #2E62B8;
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.5);
+  overflow: hidden;
+}
+.ev-meter i{
+  position: absolute; left: 3px; top: 3px; bottom: 3px; border-radius: 999px;
+  background: linear-gradient(180deg, #FFDC6A 0%, #FFB82E 55%, #F59200 100%);
+}
+.ev-meter b{
+  position: relative;
+  font: 800 16px/1 "Baloo 2", sans-serif; color: #fff;
+  /* A four-way outline, not a drop shadow. The fill slides under this text
+     as the meter grows, so it has to stay legible on gold as well as on the
+     dark trough - a shadow only solves one of those. */
+  text-shadow: 0 1px 0 rgba(0,0,0,.55), 0 -1px 0 rgba(0,0,0,.45),
+               1px 0 0 rgba(0,0,0,.45), -1px 0 0 rgba(0,0,0,.45);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Given a height and left to find their own width, so they land on the
+   painted ones whatever the card's proportions are. An <img> ignores
+   top+bottom - it takes its intrinsic size - so the height is explicit. */
+.ev-star { left: var(--s-l); top: var(--s-t); width: var(--s-w); height: var(--s-h); }
+.ev-chest{ left: var(--c-l); top: var(--c-t); width: var(--c-w); height: var(--c-h); }
+
+.ev-play{
+  left: var(--p-l); right: var(--p-r); top: var(--p-t); bottom: var(--p-b);
+  min-height: 0; padding: 0; gap: 3px;
+  font-size: 20px; border-width: 3px;
+}
+.ev-play svg{ width: 21px; height: 21px; fill: currentColor; }
+
+/* .btn3d:disabled greys itself with opacity, which on a card means the
+   PLAY button painted into the picture underneath shows straight through
+   it. Here the disabled state has to be opaque, so it is a flat grey
+   rather than a faded green. */
+.ev-play:disabled{
+  opacity: 1; filter: none;
+  background: linear-gradient(180deg, #9FB0C4, #66788F);
+  box-shadow: 0 4px 0 #46566B;
+  border-color: rgba(255,255,255,.85);
+  color: rgba(255,255,255,.92);
+}
+
+/* --- where each picture puts its controls ---------------------------- */
+
+/* Live, where the art's own words were painted out of each event card, in the
+   same white with a navy outline. */
+.ev-desc{
+  position: absolute; left: 10.2%; width: 37.4%; top: 54.6%; margin: 0;
+  text-align: center;
+  font: 800 14px/13px "Baloo 2", sans-serif; color: #fff;
+  text-shadow:
+    1.5px 0 0 #14296E, -1.5px 0 0 #14296E, 0 1.5px 0 #14296E, 0 -1.5px 0 #14296E,
+    1px 1px 0 #14296E, -1px 1px 0 #14296E, 1px -1px 0 #14296E, -1px -1px 0 #14296E;
+}
+/* Left-aligned under the title as the art's was, and wider: the open blue runs
+   on past the old words' edge, and this sentence needs it. The line break is
+   in the markup so the second line stops short of the PLAY button below. */
+.ev-dash .ev-desc{ left: 45%; width: auto; top: 47.5%; text-align: left; white-space: nowrap; font-size: 13px; }
+/* Centred where the art's words were, which is why it is not left + width. */
+.ev-weekly .ev-desc, .ev-daily .ev-desc{
+  left: 65.7%; width: auto; top: 51.5%; transform: translateX(-50%);
+  white-space: nowrap; font-size: 12.5px; line-height: 12.5px;
+}
+.ev-daily .ev-desc{ left: 64.8%; top: 52%; }
+.ev-castle{
+  --t-l: 74.5%; --t-r: 2.6%;  --t-t: 4.2%;  --t-b: 80.8%;
+  --m-l: 5.0%;  --m-r: 49.8%; --m-t: 75.5%; --m-b: 9.2%;
+  /* its meter counts pink bricks, not stars, so this slot is the brick's shape */
+  --s-l: 1.7%;  --s-w: 14.6%; --s-t: 69.6%; --s-h: 26.9%;
+  --c-l: 48.2%; --c-w: 16.6%; --c-t: 68.2%; --c-h: 26.2%;
+  --p-l: 65.0%; --p-r: 3.0%;  --p-t: 73.0%; --p-b: 6.4%;
+}
+/* No meter, star or chest on this one: they were painted out of
+   event_dash.webp, since a once-a-day dash has no progress to show. */
+.ev-dash{
+  --t-l: 72.8%; --t-r: 2.6%;  --t-t: 7.8%;  --t-b: 74.6%;
+  --p-l: 75.0%; --p-r: 2.6%;  --p-t: 68.4%; --p-b: 8.0%;
+}
+
+/* The two real ones. Same picture-plus-overlay as the previews above; the
+   difference is that these count something, so their button carries a
+   label that changes and needs to stay inside a pill sized for the painted
+   one underneath. */
+.ev-claim{ font-size: 13px; }
+/* "Best today: 12,340" has to fit the dash card's short trough. */
+.ev-weekly .ev-meter b, .ev-daily .ev-meter b{ font-size: 13px; }
+
+.ev-weekly{
+  --t-l: 77.5%; --t-r: 2.5%;  --t-t: 4.0%;  --t-b: 78.5%;
+  --m-l: 3.5%;  --m-r: 45.5%; --m-t: 73.5%; --m-b: 7.0%;
+  --s-l: 3.0%;  --s-w: 9.5%;  --s-t: 72.5%; --s-h: 20.0%;
+  --c-l: 53.5%; --c-w: 14.5%; --c-t: 67.0%; --c-h: 30.0%;
+  --p-l: 68.5%; --p-r: 2.8%;  --p-t: 72.0%; --p-b: 6.5%;
+}
+.ev-daily{
+  --t-l: 78.5%; --t-r: 2.0%;  --t-t: 5.0%;  --t-b: 77.0%;
+  --m-l: 3.5%;  --m-r: 45.5%; --m-t: 72.0%; --m-b: 7.5%;
+  --s-l: 3.0%;  --s-w: 9.5%;  --s-t: 71.0%; --s-h: 21.0%;
+  --c-l: 53.5%; --c-w: 14.5%; --c-t: 68.5%; --c-h: 27.5%;
+  --p-l: 68.5%; --p-r: 2.3%;  --p-t: 70.0%; --p-b: 6.5%;
+}
+
+.preview-note{
+  margin: 12px 4px 0;
+  font: 700 12px/1.45 "Nunito", sans-serif;
+  color: rgba(255,255,255,.88);
+  text-shadow: 0 2px 4px rgba(0,0,0,.3);
+}
+
+/* A card that opens something: the whole picture is the tap target. */
+.ev-open{ cursor: pointer; }
+
+/*
+ * Build the Castle board (#castleScreen, js/castle.js), from Tomas's mockup,
+ * art-source/castle_board_mockup.png. Every number here is a mockup pixel
+ * times --u, which is one mockup pixel on this screen (it is 852 wide), so
+ * each piece sits where the mockup drew it.
+ *
+ * The grid is 4:5, the painting's shape, so the whole picture shows; the
+ * mockup's was nearly square, so the frame (castle_board.webp) was rebuilt
+ * taller and the banner and backdrop moved up to pay for it. A locked square
+ * is castle_tile.webp with castle_lock.svg on it; an open one is a slice of the picture.
+ *
+ * The slicing is exact, not approximate: every open tile draws the picture at
+ * the grid's full width and shifts it by its column and row pitch, so the
+ * slices line up across the gaps. A replacement picture must be 4:5 too.
+ */
+#castleScreen{
+  container-type: inline-size;
+  --u: calc(min(100cqw, 400px) / 852);
+}
+/* Leave the note above the enlarged bar, and scroll the shelf clear of its badge. */
+body.bar-floats #castleScreen.show{
+  padding: max(calc(var(--sa-top) - 10px), 0px) 0
+    calc(min(100%, 500px * (1 + (var(--z) - 1) / 2)) * 280 / 941 + 24px);
+}
+.cz-art{ position: relative; width: calc(852 * var(--u)); height: calc(1630 * var(--u)); margin-inline: auto; }
+.cz-art > *{ position: absolute; margin: 0; }
+.cz-art img{ display: block; user-select: none; -webkit-user-drag: none; }
+.cz-back img, .cz-banner img{ width: 100%; }
+
+.cz-back{
+  left: calc(20 * var(--u)); top: calc(117 * var(--u)); width: calc(276 * var(--u));
+  padding: 0; border: 0; background: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cz-back:active{ transform: translateY(1px); filter: brightness(.92); }
+
+.cz-banner{ left: calc(58 * var(--u)); top: calc(227 * var(--u)); width: calc(740 * var(--u)); }
+
+/* Live, not painted: it changes when the picture is finished. */
+.cz-sub{
+  left: calc(122 * var(--u)); top: calc(405 * var(--u));
+  width: calc(608 * var(--u)); height: calc(84 * var(--u));
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  text-wrap: balance;
+  font: 800 calc(33 * var(--u))/1.08 "Baloo 2", sans-serif;
+  color: #5A2A0B;
+}
+
+.cz-board{ left: calc(46 * var(--u)); top: calc(505 * var(--u)); width: calc(762 * var(--u)); }
+.cz-grid{
+  left: calc(116 * var(--u)); top: calc(577 * var(--u));
+  width: calc(620 * var(--u)); height: calc(775 * var(--u));
+  display: grid;
+  grid-template-columns: repeat(4, calc(147.5 * var(--u)));
+  grid-template-rows: repeat(5, calc(148.6 * var(--u)));
+  column-gap: calc(10 * var(--u));
+  row-gap: calc(8 * var(--u));
+  border-radius: calc(18 * var(--u));
+}
+
+.cz-tile{
+  border-radius: calc(18 * var(--u));
+  /* The padlock is a vector so it stays sharp; both are drawn to the square's size. */
+  background:
+    url("../assets/castle_lock.svg") no-repeat center / 100% 100%,
+    url("../assets/castle_tile.webp") no-repeat center / 100% 100%;
+}
+/* The gold rim and glow are the mockup's. An inset shadow rather than a border,
+   so the picture's origin stays at the tile's corner. */
+/* The picture itself is set inline by castle.js: it changes with the castle. */
+.cz-tile.is-open{
+  background-repeat: no-repeat;
+  background-position: calc(var(--c) * -157.5 * var(--u)) calc(var(--r) * -156.6 * var(--u));
+  background-size: calc(620 * var(--u)) auto;
+  box-shadow:
+    inset 0 0 0 calc(5 * var(--u)) #FFC81E,
+    0 0 calc(14 * var(--u)) calc(1 * var(--u)) rgba(255, 196, 40, .75);
+}
+.cz-tile.just{ animation: czOpen .55s cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes czOpen{
+  from{ transform: scale(.55); opacity: 0; }
+}
+
+/* All twenty open: the gaps close and the picture shows as one. */
+#castleScreen.is-done .cz-grid{ background-repeat: no-repeat; background-size: 100% 100%; }
+#castleScreen.is-done .cz-tile{ visibility: hidden; }
+
+.cz-meter{ left: calc(40 * var(--u)); top: calc(1374 * var(--u)); width: calc(772 * var(--u)); }
+/* The painted track, then the fill, then the brick again on top of it - so the
+   fill comes out from behind the brick. The padding is the bit of it that is
+   always there, hidden under the brick, so the end against the brick's slanted
+   face never shows a gap. */
+.cz-track{
+  left: calc(172 * var(--u)); top: calc(1423 * var(--u));
+  width: calc(610 * var(--u)); height: calc(45 * var(--u));
+}
+.cz-track i{
+  position: absolute; left: calc(-24 * var(--u)); top: 0; bottom: 0;
+  box-sizing: content-box; padding-left: calc(24 * var(--u));
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(180deg, #FFB3D6 0%, #FF86BE 45%, #F0569A 100%);
+  transition: width .4s ease;
+}
+.cz-brick{ left: calc(40 * var(--u)); top: calc(1374 * var(--u)); width: calc(140 * var(--u)); }
+.cz-count{
+  left: calc(620 * var(--u)); top: calc(1423 * var(--u));
+  width: calc(152 * var(--u)); height: calc(45 * var(--u));
+  text-align: right;
+  font: 800 calc(46 * var(--u))/calc(47 * var(--u)) "Baloo 2", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fff; text-shadow: 0 2px 0 rgba(4,26,70,.7);
+}
+
+.cz-note{ left: calc(61.7 * var(--u)); top: calc(1490.6 * var(--u)); width: calc(728.6 * var(--u)); }
+.cz-how{
+  left: calc(80 * var(--u)); top: calc(1504 * var(--u));
+  width: calc(688 * var(--u)); height: calc(114 * var(--u));
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font: 800 calc(29 * var(--u))/1.2 "Baloo 2", sans-serif;
+  color: #5A2A0B;
+}
+@media (prefers-reduced-motion: reduce){
+  .cz-tile.just{ animation: none; }
+  .cz-track i{ transition: none; }
+}
+
+/*
+ * The events board.
+ *
+ * A striped circus banner the event cards sit on, so they read as pinned to
+ * something instead of floating on the sky. It has to grow with its contents
+ * - three preview cards today, more events later - so it is a nine-slice.
+ *
+ * The art is 866x528, assembled from the 866x1475 render: the top 175 rows,
+ * a 178px band, and the bottom 175 rows. 178 is the stripe period, found by
+ * autocorrelating a column down the left edge, and the sides use `round` so
+ * that band tiles instead of stretching - stretched, each diagonal stripe
+ * became one vertical bar the height of the board.
+ *
+ * The frame is drawn by ::before rather than by a border here, because a
+ * nine-slice sizes the ornament and the content inset with one number. The
+ * pseudo draws an 84px frame; .board insets its content by 26px, so the
+ * cards overlap the flat middle and stop short of the ornament. */
+.board{
+  position: relative; z-index: 0;
+  padding: 52px 26px 48px;
+  margin: 10px 0 0;
+}
+.board::before{
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  border: 84px solid transparent;
+  border-image: url("../assets/events_board.webp") 175 fill stretch round;
+  pointer-events: none;
+}
+.board .group-label:first-child{ margin-top: 2px; }
+
+/* The Events section titles: Tomas's painted word-art (FEATURED gold,
+   REWARDS blue - art-source/events_labels.png, white cut away and the grey
+   drop shadow kept as a see-through shadow). Height drives the width. */
+.ev-label{ margin: 18px 0 10px; line-height: 0; text-align: center; }
+.ev-label:first-child{ margin-top: 2px; }
+.ev-label img{ height: 42px; width: auto; user-select: none; -webkit-user-drag: none; }
+
+/* The banner's middle is cream, so the labels that are white on the blue
+   ground everywhere else would be white on cream here. */
+.board .group-label,
+.board .preview-note{ color: var(--ink); text-shadow: none; }
+
+/*
+ * The daily reward panel.
+ *
+ * Same picture-plus-overlay as the event cards: assets/daily_panel.webp
+ * carries the calendar, the lettering, the seven cells with their icons and
+ * their empty white pills, the red close button and a blank green button.
+ * Only the parts that move are drawn here - which day is today, which are
+ * collected, what each pays, and the button's label.
+ *
+ * The cells are laid out from one pitch rather than seven hand-written
+ * blocks: the picture spaces them evenly, so cell n starts at 6% + n * 13%
+ * of the panel's width. Measured off the art; if a future panel spaces them
+ * differently these two numbers are the only thing to change.
+ *
+ * It is fixed inside .stage, which is transformed, so it covers the stage
+ * rather than the viewport - the same containing-block behaviour #gameScreen
+ * and #resultScreen already rely on.
+ */
+.dr-back{
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+/* The dim is an oversize box, not the scrim's own background: the scrim is
+   fixed inside the transformed .stage, so on a screen wider than the stage
+   (an iPad) its background stopped at the stage edge and left bright bars. */
+.dr-back::before{
+  content: ''; position: fixed; inset: -200vmax; z-index: -1;
+  background: rgba(8,5,18,.66);
+}
+/* An author `display: flex` outranks the browser's own [hidden] rule - the
+   same trap .row3[hidden] and .difficulty-panel[hidden] already carry. */
+.dr-back[hidden]{ display: none; }
+
+/*
+ * The mode picker (#modeModal), opened by PLAY on Home (round 6, approved
+ * from mockups/round6-mode-picker.html, 2026-11-05). A popup-kit panel
+ * (.cpanel, .ribbon, .kit-x) holding three painted mode cards (Codex art,
+ * art-source/modes/) with live outlined text: name, one-line rule, best.
+ * home.js paints the Dash card's state.
+ */
+.mp-panel{ width: 412px; max-width: calc(100% + 4px); padding: 58px 12px 16px; }
+.mp-mode{ position: relative; display: block; width: 100%; padding: 0; margin: 0 0 12px; border: 0; background: none;
+  cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; transition: transform .08s ease; }
+.mp-mode:last-child{ margin-bottom: 0; }
+.mp-mode:active{ transform: translateY(3px) scale(.985); }
+.mp-mode:focus-visible{ outline: 3px solid #fff; outline-offset: 2px; border-radius: 26px; }
+.mp-mode > .mp-bg{ display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none;
+  filter: drop-shadow(0 5px 0 rgba(0,0,0,.18)); }
+.mp-txt{ position: absolute; left: 6.5%; top: 12%; width: 55%; }
+.mp-name{ display: block; font-size: 29px; }
+.mp-scroll .mp-name{ --o: #b3480a; } .mp-classic .mp-name{ --o: #1659b8; } .mp-dash .mp-name{ --o: #2a7a0a; }
+.mp-rule{ display: block; margin-top: 5px; font: 800 12.5px/1.15 Nunito, sans-serif; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.mp-best{ display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; padding: 2px 10px 2px 4px; border-radius: 999px;
+  background: rgba(0,0,0,.28); font: 800 13px "Baloo 2", sans-serif; color: #fff; }
+.mp-best[hidden]{ display: none; }
+.mp-best img{ width: 18px; height: 18px; }
+.mp-tag{ position: absolute; top: -9px; left: 16px; transform: rotate(-5deg); padding: 2px 11px 4px; border-radius: 11px; font-size: 15px;
+  background: linear-gradient(#ffe07a,#ffb31f); box-shadow: 0 0 0 2.5px #fff, 0 3px 0 #b9560a; --o: #a3430a; }
+.mp-lock, .mp-back{ display: none; }
+.mp-dash.used > .mp-bg{ filter: grayscale(.85) brightness(.85) drop-shadow(0 5px 0 rgba(0,0,0,.18)); }
+.mp-dash.used .mp-name{ --o: #555; }
+.mp-dash.used .mp-tag{ display: none; }
+.mp-dash.used .mp-lock{ display: block; position: absolute; right: 9%; top: 50%; width: 96px; height: 96px;
+  transform: translateY(-50%) rotate(6deg); filter: drop-shadow(0 4px 4px rgba(0,0,0,.3)); }
+.mp-dash.used .mp-back{ display: block; position: absolute; right: 6%; bottom: 10%; padding: 2px 10px; border-radius: 999px;
+  background: linear-gradient(#24509B,#12306A); border: 2px solid #fff; font: 800 13px "Baloo 2", sans-serif; color: #fff; }
+
+.dr-wrap{
+  position: relative;
+  width: 100%; max-width: 420px;
+  animation: drPop .2s cubic-bezier(.3,.8,.4,1.2);
+}
+@keyframes drPop{
+  from{ transform: scale(.9); opacity: 0; }
+  to  { transform: scale(1);  opacity: 1; }
+}
+.dr-art{ display: block; width: 100%; height: auto; }
+
+/* The picture's own red button. Transparent, so what you press is the art. */
+.dr-close{
+  position: absolute; left: 89%; top: 5.5%; width: 11.5%; height: 17%;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.dr-close:active{ transform: scale(.92); }
+
+.dr-claim{
+  position: absolute; left: 31.5%; right: 29.5%; top: 74.5%; bottom: 9.5%;
+  min-height: 0; padding: 0;
+  font-size: 15px; border-width: 3px;
+}
+/* .btn3d:disabled fades itself with opacity, which here would show the
+   painted green button straight through - the same trap as .ev-play. */
+.dr-claim.is-ad{
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(180deg, #5BB8FF, #2F7FE0); box-shadow: 0 4px 0 #1E5BA8;
+}
+.dr-claim .play-tri{ width:0; height:0; border-left:11px solid #fff; border-top:7px solid transparent; border-bottom:7px solid transparent; }
+.dr-claim:disabled{
+  opacity: 1; filter: none;
+  background: linear-gradient(180deg, #9FB0C4, #66788F);
+  box-shadow: 0 4px 0 #46566B;
+  border-color: rgba(255,255,255,.85);
+  color: rgba(255,255,255,.92);
+}
+
+.dr-cells{ position: absolute; inset: 0; pointer-events: none; }
+
+/* One cell, placed from its index. */
+.dr-cell{
+  position: absolute;
+  left: calc(6% + var(--i) * 13%); width: 12.4%;
+  top: 42%; bottom: 27%;
+  border-radius: 9px;
+}
+/* The amount, sitting in the pill the picture already painted. The pill is
+   at 65.8%-72.5% of the panel and the cell spans 42%-73%, which is where
+   these two numbers come from - they are not a guess that looked right. */
+.dr-amt{
+  position: absolute; left: 0; right: 0;
+  top: 77%; height: 21%;
+  display: flex; align-items: center; justify-content: center;
+  /* Plain px, like .ev: the stage is a fixed 440 wide and js/fit.js scales
+     it, so there is no width for a relative unit to react to. */
+  font: 800 11px/1 "Baloo 2", sans-serif;
+  color: #1B3E77;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Today: the one that can be collected. */
+.dr-cell.is-today{
+  box-shadow: 0 0 0 3px #3FBF3F, 0 0 12px 3px rgba(63,191,63,.55);
+  background: rgba(86,220,86,.30);
+}
+/* Already collected, this time round the week. */
+.dr-cell.is-done{ background: rgba(6,24,58,.46); }
+.dr-cell.is-done .dr-amt{ color: #8FA6C6; }
+.dr-tick{
+  position: absolute; left: 50%; top: 38%;
+  transform: translate(-50%,-50%);
+  width: 46%; height: auto;
+}
+.dr-tick path{ fill: #fff; }
+
+/*
+ * A coin in flight from a reward to the purse. Fixed inside .stage, so its
+ * left/top are stage-local design pixels - see flyCoins() in js/events.js,
+ * which converts screen rects into them. z-index clears the daily panel's
+ * 60, because a coin leaving that panel has to be seen over it.
+ */
+.fly-coin{
+  position: fixed; z-index: 70;
+  width: 28px; height: 28px;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(0,0,0,.35));
+}
+
+/* The purse coin takes the hit as each one lands. */
+.chip-icon.is-hit{ animation: chip-hit .26s ease-out; }
+@keyframes chip-hit{
+  40%{ transform: scale(1.3) rotate(-7deg); }
+  to { transform: scale(1)   rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce){
+  /* flyCoins() bails out entirely, but the pop is reachable on its own. */
+  .chip-icon.is-hit{ animation: none; }
+}
+
+.tile.wide{ grid-column: 1 / -1; }
+
+/* ---------- Shop: Free Gift and Daily Deals (shop.js) ----------
+   Painted cards (Codex, art-source/shop/) with live outlined text on top,
+   approved from mockups/round4-shop.html. */
+.sx-ol{ color: #fff; font-family: "Baloo 2", sans-serif; font-weight: 800; line-height: 1;
+  text-shadow: 0 3px 0 var(--o, #a3430a), 2px 2px 0 var(--o, #a3430a), -2px 2px 0 var(--o, #a3430a),
+    2px -2px 0 var(--o, #a3430a), -2px -2px 0 var(--o, #a3430a), 3px 0 0 var(--o, #a3430a),
+    -3px 0 0 var(--o, #a3430a), 0 -2px 0 var(--o, #a3430a), 0 6px 0 rgba(0,0,0,.18); }
+.sx-card{ position: relative; }
+.sx-bg{ display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none;
+  filter: drop-shadow(0 5px 0 rgba(120,60,0,.3)) drop-shadow(0 9px 10px rgba(0,0,0,.16)); }
+.sx-gift{ width: 372px; margin: 0 auto 10px; aspect-ratio: 944 / 416; }
+.sx-tag{ position: absolute; top: -10px; left: 14px; transform: rotate(-6deg); --o: #9c1d16;
+  background: linear-gradient(#ff7a6b, #e0322a); padding: 3px 14px 5px; border-radius: 12px;
+  box-shadow: 0 0 0 3px #fff, 0 4px 0 #9c1d16; font-size: 20px; }
+.sx-gift-txt{ position: absolute; left: 41%; right: 6%; top: 12%; bottom: 10%; display: flex; flex-direction: column; }
+.sx-gift-title{ --o: #c0560a; font-size: 34px; }
+.sx-gift-amt{ --o: #8a4a06; font-size: 30px; display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.sx-gift-amt img{ width: 30px; height: 30px; }
+.sx-gift-note{ margin-top: 3px; font: 800 12.5px/1.2 Nunito, sans-serif; color: #8a5a1a; }
+.sx-gift .gbtn.sx-gift-btn{ margin-top: auto; height: 44px; border-radius: 16px; font-size: 21px; }
+.sx-gift .gbtn.sx-gift-btn:disabled{ font-size: 17px; }
+/* Free booster for a rewarded ad: a slim strip under the Free Gift */
+.sx-adrow{ width: 372px; margin: 0 auto 12px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 8px; border-radius: 20px; background: linear-gradient(#e6f4ff,#c4e2ff);
+  box-shadow: inset 0 0 0 3px #4aa3f0, 0 0 0 3px #fff, 0 5px 0 rgba(20,70,140,.35); }
+.sx-adrow[hidden]{ display: none; }
+.sx-adicons{ position: relative; flex: none; width: 62px; height: 46px; }
+.sx-adicons img{ position: absolute; width: 40px; height: 40px; object-fit: contain; }
+.sx-adicons img:first-child{ left: 0; top: 0; }
+.sx-adicons img:last-child{ right: 0; bottom: 0; }
+.sx-adtxt{ flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sx-adtxt b{ --o: #1659b8; font-size: 22px; white-space: nowrap; }
+.sx-adtxt span{ margin-top: 2px; font: 800 12.5px/1.2 Nunito, sans-serif; color: #2a5a90; }
+.sx-adrow .gbtn.sx-adbtn{ flex: none; width: auto; height: 42px; margin: 0 0 4px; padding: 0 14px; border-radius: 15px; font-size: 18px; gap: 6px; }
+.sx-head{ display: flex; justify-content: space-between; align-items: center; width: 372px; margin: 4px auto 8px; }
+.sx-head h2{ margin: 0; font-size: 28px; }
+.sx-timer{ display: flex; align-items: center; gap: 4px; padding: 2px 10px 2px 4px; border-radius: 999px;
+  background: linear-gradient(#24509B, #12306A); border: 2px solid #fff;
+  font: 800 13px/1 "Baloo 2", sans-serif; color: #fff; font-variant-numeric: tabular-nums; }
+.sx-timer img{ width: 17px; height: 17px; }
+.sx-deals{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 372px; margin: 0 auto; }
+.sx-deal{ aspect-ratio: 320 / 448; min-width: 0; }
+.sx-name{ position: absolute; left: 0; right: 0; top: 5.5%; text-align: center; font-size: 18px; }
+.sx-f .sx-name{ --o: #1659b8; } .sx-b .sx-name{ --o: #b3160f; } .sx-m .sx-name{ --o: #6a24a8; }
+.sx-qty{ position: absolute; right: 9%; top: 51%; font-size: 30px; --o: #2a2a2a; transform: rotate(-8deg); }
+.sx-off{ position: absolute; top: -7px; right: -6px; transform: rotate(8deg); --o: #a3430a; font-size: 15px;
+  background: linear-gradient(#ffd35c, #ff8a0c); padding: 2px 8px 3px; border-radius: 10px;
+  box-shadow: 0 0 0 2.5px #fff, 0 3px 0 #b9560a; }
+.sx-m .sx-off{ --o: #4a1588; background: linear-gradient(#d68bff, #8a3ce0); box-shadow: 0 0 0 2.5px #fff, 0 3px 0 #5a1d9a; }
+.sx-deal .gbtn.sx-buy{ position: absolute; left: 9%; right: 9%; width: auto; bottom: 6.5%; height: 38px; border-radius: 13px;
+  font-size: 18px; gap: 4px; padding: 0 4px; }
+.sx-buy img{ width: 19px; height: 19px; }
+.sx-buy s{ font: 800 14px "Baloo 2", sans-serif; color: #fff; opacity: .85; text-decoration-color: #e0322a; text-decoration-thickness: 2px; text-shadow: none; }
+.sx-deal.sold .sx-bg, .sx-deal.sold .sx-name, .sx-deal.sold .sx-qty, .sx-deal.sold .sx-off{ filter: grayscale(.75) brightness(.92); }
+.sx-stamp{ position: absolute; left: 4%; top: 34%; width: 92%; transform: rotate(-12deg); pointer-events: none; }
+.sx-stamp[hidden]{ display: none; }
+
+/* A red dot on the Shop brick while the Free Gift is ready (shop.js). */
+.tab-dot{ position: absolute; z-index: 3; top: 4%; right: 10%; width: 22px; height: 22px; border-radius: 50%;
+  background: #FF5B5B; border: 2px solid #fff; font: 800 13px/18px "Baloo 2", sans-serif; font-style: normal;
+  color: #fff; text-align: center; pointer-events: none; animation: tabDot 1.6s ease-in-out infinite; }
+.tab-dot[hidden]{ display: none; }
+@keyframes tabDot{ 0%, 80%, 100%{ transform: none; } 90%{ transform: scale(1.18); } }
+
+/* Can't afford it: grey, but still tappable so Reward.need can say how many
+   coins are missing (shop.js). */
+.shop-buy.poor img{ filter: grayscale(1) brightness(.92); }
+.gbtn.green.poor, .gbtn.blue.poor{ background: linear-gradient(#cfd5df,#a5adbb); box-shadow: 0 6px 0 #747c8a, inset 0 0 0 3px #fff; }
+.gbtn.green.poor .t, .gbtn.blue.poor .t{ text-shadow: 0 2px 0 #7b8392; }
+
+/* plain text links under the version line (Privacy Policy, Ad privacy choices) */
+.set-link{ display: block; text-align: center; margin: 6px auto 0; padding: 10px 16px; border: 0; background: none; cursor: pointer;
+  font: 800 14px Nunito, sans-serif; color: #fff; text-decoration: underline; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.set-link[hidden]{ display: none; }
+
+/* ---------- iPad (html.wide, js/fit.js) ----------
+   The stage is as wide as the screen, so pages, swipes and backdrops span
+   it. The phone-width columns are drawn bigger by --z (about 1.3) and
+   centred; corners stay in the corners. zoom scales a whole piece, painted
+   art and the live text laid over it together, so nothing inside re-lays
+   out. Home has a fixed height, so only its pieces grow. */
+.wide .tab:not(#homeScreen):not(#castleScreen):not(#settingsScreen) > *{ max-width: calc(440px - 2 * var(--pad)); margin-inline: auto; zoom: var(--z); }
+.wide .home-logo, .wide .play-btn, .wide .rail{ zoom: var(--z); }
+.wide .topbar > *{ zoom: var(--z); }
+.wide .tabbar{ zoom: calc(1 + (var(--z) - 1) / 2); }
+.wide .dr-back > *{ zoom: var(--z); }
+.wide body.bar-floats .tab{
+  padding-top: calc(max(10px, var(--sa-top)) + var(--ctl-h-xs) * var(--z) + 14px);
+  padding-bottom: calc(min(100%, 500px * (1 + (var(--z) - 1) / 2)) * 280 / 941 + 10px);
+}
+.wide body.bar-floats .tab#homeScreen{
+  padding-top: calc(max(10px, var(--sa-top)) + var(--ctl-h-xs) * var(--z) + 10px);
+  padding-bottom: calc(min(100%, 500px * (1 + (var(--z) - 1) / 2)) * 280 / 941);
+}
+/* Keep the castle shelf and chest aligned with its centred painting. */
+.wide #castleScreen > *{ width: calc(852 * var(--u)); margin-inline: auto; }
+/* Settings is not meant to scroll and its bar does not float: the bigger
+   purse row and bar take ~45px of its height, so it is drawn a little
+   smaller than the phone's (still bigger on screen: --k is larger). */
+.wide #settingsScreen > *{ max-width: calc(440px - 2 * var(--pad)); margin-inline: auto; zoom: calc(1 - (var(--z) - 1) / 3.5); }
+/* The castle art is soft beside its board (painted-in lawn) and a cover
+   scale shows that; on an iPad the castle page stands on the sharp world. */
+.wide body.on-castle:not(.in-game) .castle-bg{ opacity: 0; }
+.wide body.on-castle:not(.in-game) .tab-bg{ opacity: 1; }
+.wide .res-panel{ zoom: var(--z); }
+/* Dash's extra reward row must still leave room for the optional ad button. */
+.wide .res-panel:has(.res-dash:not([hidden])){ zoom: 1; }
+/* In a run the board is held to the screen's height, but the controls around it grow. */
+.wide #gameScreen .powerup-row, .wide #gameScreen .coin-badge, .wide #gameScreen .exit-btn{ zoom: var(--z); }

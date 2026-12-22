@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1A5FB4">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chain-a-Block">
+<title>Chain-a-Block</title>
+<link rel="icon" type="image/webp" href="assets/sprites/block_green.webp">
+<!-- The boot screen's few rules live here, ahead of every stylesheet, so it is
+     the first thing painted after the native launch screen (same blue). -->
+<style>
+  .boot{ position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px;
+    background:#118BF2;  /* one blue, the iPhone splash picture's own (LaunchScreen.storyboard) */ transition:opacity .35s ease; }
+  .boot.done{ opacity:0; pointer-events:none; }
+  .boot img{ width:min(78vw, 360px); height:auto; filter:drop-shadow(0 8px 14px rgba(0,0,0,.35)); animation:bootBob 1.6s ease-in-out infinite; }
+  @keyframes bootBob{ 50%{ transform:translateY(-6px) scale(1.02); } }
+  .boot-bar{ width:min(64vw, 280px); height:22px; border-radius:11px; padding:3px; background:#0B2A5C; box-shadow:0 0 0 3px #fff, 0 4px 0 3px #0B2A5C; }
+  .boot-bar i{ display:block; height:100%; width:0; border-radius:8px; background:linear-gradient(#FFE07A,#FFB31F 60%,#F58A0C); transition:width .2s ease; }
+  .boot p{ margin:0; font:800 16px/1.3 system-ui, sans-serif; color:#fff; text-shadow:0 2px 0 rgba(0,0,0,.3); text-align:center; }
+  .boot button{ font:800 18px system-ui, sans-serif; color:#fff; border:0; border-radius:16px; padding:12px 28px; background:#3FBF12; box-shadow:0 5px 0 #1F7A06, inset 0 0 0 3px #fff; }
+  .boot button[hidden]{ display:none; }
+  .boot .boot-legal{ position:absolute; left:16px; right:16px; bottom:calc(18px + env(safe-area-inset-bottom)); font-weight:600; font-size:12px; opacity:.9; }
+  .boot .boot-legal a{ color:#fff; text-decoration:underline; }
+  @media (prefers-reduced-motion: reduce){ .boot img{ animation:none; } .boot, .boot-bar i{ transition:none; } }
+</style>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="stylesheet" href="css/popups.css">
+<script src="js/save.js"></script>
+<script src="js/fit.js"></script>
+</head>
+<body class="on-home">
+
+<!-- Shown until the Home screen's art has really loaded (js/boot.js). -->
+<div class="boot" id="boot" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <img src="assets/logo.webp" alt="Chain-a-Block">
+  <div class="boot-bar"><i id="bootFill"></i></div>
+  <p id="bootNote">Loading…</p>
+  <button type="button" id="bootRetry" hidden>Try again</button>
+  <!-- the one place every player passes: the terms are also linked from Settings -->
+  <p class="boot-legal">By playing you agree to our <a href="https://chainablock.github.io/chain-a-block/terms.html" target="_blank" rel="noopener">Terms of Use</a> and <a href="https://chainablock.github.io/chain-a-block/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+</div>
+
+
+<!--
+  The home art sits OUTSIDE .stage, and it is the only thing that does.
+  .stage is a fixed 440x956 device scaled to fit, so on a screen of a
+  different shape it leaves bars down the sides - and a backdrop inside it
+  would stop at the stage edge and leave those bars flat navy. Out here it
+  is fixed to the real viewport and covers the whole screen, so the world
+  runs edge to edge and the scaled device sits on top of it. A run already
+  worked this way: its backdrop is painted on <body>.
+
+  It stays behind everything (z-index 0 against .stage's 1), and only the
+  home tab shows it, which is what body.on-home says.
+-->
+<img class="home-bg" id="homeArtImg" alt="" draggable="false">
+<!-- The same world, minus the hero: every screen that is not Home shows
+     this behind its cards, so switching tabs changes the content and not
+     the place you are standing in. -->
+<img class="tab-bg" data-src="assets/tab_bg.webp" alt="" draggable="false">
+<!-- The shop's own backdrop: Tomas's parchment treasure map. It replaces the
+     world above while the shop is up (body.on-shop). -->
+<img class="shop-bg" data-src="assets/shop_bg.webp" alt="" draggable="false">
+<!-- Build the Castle's own backdrop, from Tomas's mockup (body.on-castle). -->
+<img class="castle-bg" data-src="assets/castle_board_bg.webp" alt="" draggable="false">
+<!-- The Events tab stands in the same place (body.on-events). -->
+<img class="events-bg" data-src="assets/events_bg.webp" alt="" draggable="false">
+<div class="scrim-top"></div>
+<div class="scrim-bottom"></div>
+
+<div class="stage">
+
+  <!--
+    The four screens share one frame: the purse on top and the tab bar at
+    the bottom belong to the frame, not to any screen, so they never reflow
+    or flicker when you switch tabs. A run hides the whole frame.
+
+    Three of the four are in the bar; Settings is reached by the gear in the
+    purse row, which is why the bar can have a middle at all.
+  -->
+  <div id="app">
+
+    <header class="topbar">
+      <div class="chip">
+        <img class="chip-icon" src="assets/coin_star.webp" alt="Coins">
+        <b id="homeCoins">0</b>
+        <button class="chip-plus" type="button" data-buys="coins" aria-label="Get more coins">
+          <img src="assets/plus_green.webp" alt="" aria-hidden="true">
+        </button>
+      </div>
+
+      <!-- A shortcut to the settings tab, where the mockup puts it. The tab
+           bar is still the real navigation; this is the familiar reach. -->
+      <button class="gear" id="gearBtn" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5zm7.43-2.53a5.62 5.62 0 0 0 0-1.94l2.05-1.58a.5.5 0 0 0 .12-.64l-1.94-3.36a.5.5 0 0 0-.61-.22l-2.42.97a5.7 5.7 0 0 0-1.68-.97l-.36-2.57a.5.5 0 0 0-.5-.42h-3.88a.5.5 0 0 0-.49.42l-.37 2.57a5.7 5.7 0 0 0-1.67.97l-2.42-.97a.5.5 0 0 0-.61.22L2.4 8.81a.5.5 0 0 0 .12.64l2.05 1.58a5.62 5.62 0 0 0 0 1.94L2.52 14.55a.5.5 0 0 0-.12.64l1.94 3.36a.5.5 0 0 0 .61.22l2.42-.97a5.7 5.7 0 0 0 1.67.97l.37 2.57a.5.5 0 0 0 .49.42h3.88a.5.5 0 0 0 .5-.42l.36-2.57a5.7 5.7 0 0 0 1.68-.97l2.42.97a.5.5 0 0 0 .61-.22l1.94-3.36a.5.5 0 0 0-.12-.64z"/></svg>
+      </button>
+    </header>
+
+    <main class="tabbody">
+
+      <!-- ============================ HOME ============================ -->
+      <section class="tab show" id="homeScreen">
+        <div class="home">
+          <div class="home-logo"><img src="assets/logo.webp" alt="Chain-a-Block"></div>
+
+          <!-- Live-ops rails, the shape every top casual game uses: the day's
+               events sit on Home as round buttons with a timer or progress
+               under each and a red dot when something is waiting. Each one
+               opens the real thing (home.js); none of them is decoration. -->
+          <nav class="rail rail-left" aria-label="Today">
+            <button class="rail-btn" id="railDaily" type="button">
+              <img src="assets/rail_gift.webp" alt="" draggable="false">
+              <i class="rail-dot" hidden>!</i>
+              <span class="rail-tag">Daily</span>
+            </button>
+            <button class="rail-btn" id="railDash" type="button">
+              <img src="assets/rail_dash.webp" alt="" draggable="false">
+              <i class="rail-dot" hidden>!</i>
+              <span class="rail-tag">Dash</span>
+            </button>
+          </nav>
+          <nav class="rail rail-right" aria-label="Events">
+            <button class="rail-btn" id="railCastle" type="button">
+              <img src="assets/rail_castle.webp" alt="" draggable="false">
+              <span class="rail-tag">0/20</span>
+            </button>
+            <button class="rail-btn" id="railWeekly" type="button">
+              <img src="assets/trophy.webp" alt="" draggable="false">
+              <i class="rail-dot" hidden>!</i>
+              <span class="rail-tag">0%</span>
+            </button>
+          </nav>
+
+          <div class="home-spacer"></div>
+
+          <!-- The word PLAY is painted into play_btn.webp, so this button has
+               no text of its own and needs aria-label to have a name at all. -->
+          <button class="play-btn" id="playToggleBtn" type="button" aria-label="Play">
+            <img src="assets/play_btn.webp" alt="" aria-hidden="true" draggable="false">
+          </button>
+
+
+          <!--
+            There is no difficulty to choose, so this is a single hidden button
+            the game's own start handler is bound to rather than a chooser.
+          -->
+          <div class="difficulty-panel" id="difficultyPanel" hidden>
+            <button class="btn diff-btn menu-btn normal" data-difficulty="normal">Normal</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ SHOP ============================ -->
+      <section class="tab" id="shopScreen">
+        <!-- Painted art cut from Tomas's mockups - see "The shop" in
+             DESIGN.md. One scrolling page (2026-10-30): Boosters, then Coins,
+             then Gems, each section below the last; no category tabs. -->
+        <img decoding="async" class="shop-awning" data-src="assets/shop_awning.webp" alt="Shop" draggable="false">
+
+        <!--
+          Boosters is the mockup's own picture: each card is one painted piece
+          with its words, icons and price already in it. Only what changes is
+          live on top - the "You own" counts, and each price button, which is
+          its own cut of the same art so it can go grey when you can't afford
+          it. The prices are painted, so they must match shop.js.
+        -->
+        <!--
+          Free Gift and Daily Deals (approved from mockups/round4-shop.html,
+          2026-11-05). Painted cards with live outlined text on top; shop.js
+          runs them. They replace the real-money packs until store billing.
+        -->
+        <div class="shop-cat" data-cat="coins">
+          <div class="sx-card sx-gift">
+            <img decoding="async" class="sx-bg" data-src="assets/shop_gift_card.webp" alt="" draggable="false">
+            <span class="sx-tag sx-ol">FREE!</span>
+            <div class="sx-gift-txt">
+              <div class="sx-gift-title sx-ol">Free Gift</div>
+              <div class="sx-gift-amt sx-ol"><img src="assets/coin_star.webp" alt="">100</div>
+              <div class="sx-gift-note">Every 4 hours &middot; sometimes a bonus booster!</div>
+              <button class="gbtn green sx-gift-btn" id="giftBtn" type="button"><span class="t">CLAIM</span></button>
+            </div>
+          </div>
+
+          <!-- Rewarded ad: only shown once an ad is actually loaded (js/ads.js) -->
+          <div class="sx-adrow" id="adBoostRow" hidden>
+            <div class="sx-adicons"><img src="assets/powerup_freeze.webp" alt=""><img src="assets/powerup_bomb.webp" alt=""></div>
+            <div class="sx-adtxt"><b class="sx-ol">Free booster</b><span id="adBoostLeft">Watch a short video</span></div>
+            <button class="gbtn blue sx-adbtn" id="adBoostBtn" type="button"><span class="play-tri"></span><span class="t">WATCH</span></button>
+          </div>
+
+          <div class="sx-head">
+            <h2 class="sx-ol">Daily Deals</h2>
+            <span class="sx-timer"><img src="assets/ui_clock.webp" alt=""><span id="dealsReset">New in 24h</span></span>
+          </div>
+          <div class="sx-deals" id="dealsRow">
+            <div class="sx-card sx-deal sx-f" data-deal="freeze">
+              <img decoding="async" class="sx-bg" data-src="assets/shop_deal_freeze.webp" alt="" draggable="false">
+              <span class="sx-off sx-ol">-25%</span><div class="sx-name sx-ol">Freeze</div><div class="sx-qty sx-ol">x5</div>
+              <img decoding="async" class="sx-stamp" data-src="assets/shop_sold_out.webp" alt="Sold out" hidden>
+              <button class="gbtn green sx-buy" type="button"></button>
+            </div>
+            <div class="sx-card sx-deal sx-b" data-deal="bomb">
+              <img decoding="async" class="sx-bg" data-src="assets/shop_deal_bomb.webp" alt="" draggable="false">
+              <span class="sx-off sx-ol">-30%</span><div class="sx-name sx-ol">Bomb</div><div class="sx-qty sx-ol">x5</div>
+              <img decoding="async" class="sx-stamp" data-src="assets/shop_sold_out.webp" alt="Sold out" hidden>
+              <button class="gbtn green sx-buy" type="button"></button>
+            </div>
+            <div class="sx-card sx-deal sx-m" data-deal="mystery">
+              <img decoding="async" class="sx-bg" data-src="assets/shop_deal_mystery.webp" alt="" draggable="false">
+              <span class="sx-off sx-ol">???</span><div class="sx-name sx-ol">Mystery</div>
+              <img decoding="async" class="sx-stamp" data-src="assets/shop_sold_out.webp" alt="Sold out" hidden>
+              <button class="gbtn blue sx-buy" type="button"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="shop-cat" data-cat="boosters">
+          <div class="shop-card shop-bundle">
+            <img decoding="async" class="shop-card-art" data-src="assets/shop_bundle.webp" draggable="false"
+                 alt="Best value: Starter Bundle. 5 freezes and 5 bombs. Saves 350 coins.">
+            <!-- Coins only now: one wide live button over the painted pair. -->
+            <button class="gbtn green shop-bundle-one" id="buyBundleBtn" type="button" aria-label="Buy the Starter Bundle for 1200 coins">
+              <img src="assets/coin_star.webp" alt=""><span class="t">1,200</span>
+            </button>
+          </div>
+
+          <div class="shop-pair">
+            <div class="shop-card shop-freeze">
+              <img decoding="async" class="shop-card-art" data-src="assets/shop_freeze.webp" draggable="false"
+                   alt="Freeze: stops the timer for 10 seconds.">
+              <span class="shop-owned">You own <b id="shopFreezeOwned">0</b></span>
+              <button class="shop-buy" id="buyFreezeBtn" type="button" aria-label="Buy 3 freezes for 400 coins">
+                <img decoding="async" data-src="assets/shop_freeze_btn.webp" alt="" draggable="false">
+              </button>
+            </div>
+
+            <div class="shop-card shop-bomb">
+              <img decoding="async" class="shop-card-art" data-src="assets/shop_bomb.webp" draggable="false"
+                   alt="Bomb: clears a chunk of the board.">
+              <span class="shop-owned">You own <b id="shopBombOwned">0</b></span>
+              <button class="shop-buy" id="buyBombBtn" type="button" aria-label="Buy 3 bombs for 550 coins">
+                <img decoding="async" data-src="assets/shop_bomb_btn.webp" alt="" draggable="false">
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- =========================== EVENTS =========================== -->
+      <section class="tab" id="eventsScreen">
+        <img decoding="async" class="plate" data-src="assets/banner_events.webp" alt="Events">
+
+        <div class="board">
+
+        <h2 class="ev-label"><img decoding="async" data-src="assets/label_featured.webp" alt="Featured" draggable="false"></h2>
+
+        <!-- The one card that opens something: its picture board
+             (#castleScreen). The meter is live, filled by castle.js. -->
+        <article class="ev ev-castle ev-open" id="castleCard">
+          <img decoding="async" class="ev-art" data-src="assets/event_castle.webp" alt="">
+          <p class="ev-desc">Collect blocks to<br>rebuild the castle</p>
+          <span class="ev-timer"><img decoding="async" data-src="assets/ui_clock.webp" alt="">Anytime</span>
+          <span class="ev-meter"><i id="castleCardFill" style="width:0%"></i><b id="castleCardCount">0/20</b></span>
+          <img decoding="async" class="ev-star" data-src="assets/castle_brick.webp" alt="">
+          <img decoding="async" class="ev-chest" data-src="assets/chest_gold.webp" alt="">
+          <button class="btn3d ev-play" id="castleOpenBtn" type="button">OPEN</button>
+        </article>
+
+        <!-- Live: one one-minute Daily Dash a day. The button is PLAY until
+             today's dash is used, then Claim (coins by score), then
+             Collected; the pill counts down to the reset at midnight.
+             events.js paints both. No meter, star or chest - this card has
+             no progress to show, and they are painted out of its picture. -->
+        <article class="ev ev-dash">
+          <img decoding="async" class="ev-art" data-src="assets/event_dash.webp" alt="">
+          <p class="ev-desc">One minute to get the highest<br>score possible</p>
+          <span class="ev-timer"><img decoding="async" data-src="assets/ui_clock.webp" alt=""><span id="dashResetIn">Soon</span></span>
+          <button class="btn3d ev-play" id="dashPlayBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>PLAY
+          </button>
+        </article>
+
+        <h2 class="ev-label"><img decoding="async" data-src="assets/label_rewards.webp" alt="Rewards" draggable="false"></h2>
+        <div id="eventsBody"></div>
+
+        </div>
+      </section>
+
+      <!-- ======================= BUILD THE CASTLE ======================= -->
+      <!-- Opened from the castle card, so the bar keeps Events lit while it is
+           up (data-parent-tab, read by nav.js). Each special brick collected
+           unlocks one of the 20 squares; castle.js draws them into #castleGrid. -->
+      <section class="tab" id="castleScreen" data-parent-tab="eventsScreen">
+        <div class="cz-art">
+          <button class="cz-back" id="castleBackBtn" type="button" aria-label="Back to Events">
+            <img decoding="async" data-src="assets/castle_back.webp" alt="" draggable="false">
+          </button>
+
+          <h1 class="cz-banner"><img decoding="async" data-src="assets/castle_banner.webp" alt="Build the Castle" draggable="false"></h1>
+          <p class="cz-sub" id="castleSub">Every special brick you collect unlocks one square of the picture.</p>
+
+          <img decoding="async" class="cz-board" data-src="assets/castle_board.webp" alt="" draggable="false">
+          <div class="cz-grid" id="castleGrid"></div>
+
+          <img decoding="async" class="cz-meter" data-src="assets/castle_meter.webp" alt="" draggable="false">
+          <span class="cz-track"><i id="castleFill"></i></span>
+          <img decoding="async" class="cz-brick" data-src="assets/castle_brick.webp" alt="Special bricks" draggable="false">
+          <b class="cz-count" id="castleCount">0 / 20</b>
+
+          <img decoding="async" class="cz-note" data-src="assets/castle_note.webp" alt="" draggable="false">
+          <p class="cz-how">How to get them: a pink brick appears<br>every 15,000 points, in any mode.<br>Tap it, or chain it.</p>
+        </div>
+        <!-- Shown only while a finished castle's chest is unopened (castle.js). -->
+        <button class="gbtn orange cz-chest-btn" id="castleChestBtn" type="button" hidden><img decoding="async" data-src="assets/super_chest_closed.webp" alt=""><span class="t">OPEN SUPER CHEST</span></button>
+        <section class="cz-library" aria-labelledby="castleShelfTitle">
+          <h2 id="castleShelfTitle">My Castles</h2>
+          <div class="cz-shelf no-swipe" id="castleShelf"></div>
+          <p>Finish a castle for a Super Chest, then the next one begins.</p>
+        </section>
+      </section>
+
+      <!-- ========================== SETTINGS ========================== -->
+      <section class="tab" id="settingsScreen">
+        <!--
+          Painted from art-source/settings_mockup.png, like the shop: the
+          banner and both panels are cut out of it, icons, titles and lines
+          included. The three switches and the two red buttons are live CSS
+          laid exactly over their painted twins - a switch has to move, and
+          RESET / ERASE change their word to confirm (UI.armed). See
+          "Settings" in DESIGN.md.
+        -->
+        <img decoding="async" class="set-banner" data-src="assets/settings_banner.webp" alt="Settings" draggable="false">
+
+        <div class="set-panel set-main">
+          <img decoding="async" class="set-art" data-src="assets/settings_panel.webp" draggable="false"
+               alt="Sound effects: play game sounds and effects. Vibration: feel the action with vibration. Reduce motion: minimize motion for a calmer experience.">
+          <label class="set-switch set-sound">
+            <input type="checkbox" id="soundToggle" checked aria-label="Sound effects">
+            <span class="set-track"><span class="set-knob"></span></span>
+          </label>
+          <label class="set-switch set-vibe">
+            <input type="checkbox" id="hapticsToggle" checked aria-label="Vibration">
+            <span class="set-track"><span class="set-knob"></span></span>
+          </label>
+          <!-- Over the painted line under Vibration, on devices that cannot
+               use either browser vibration or native Haptics - settings.js shows it. -->
+          <span class="set-note" id="hapticsNote" hidden>Not available on this device.</span>
+          <label class="set-switch set-motion">
+            <input type="checkbox" id="reduceMotionToggle" aria-label="Reduce motion">
+            <span class="set-track"><span class="set-knob"></span></span>
+          </label>
+        </div>
+
+        <div class="set-panel set-danger">
+          <img decoding="async" class="set-art" data-src="assets/settings_danger.webp" draggable="false"
+               alt="Danger zone. Best score. Erase everything: delete all progress and data.">
+          <span class="set-note set-best-note">Reset best scores<br>in all modes.</span>
+          <button class="set-red set-reset" id="resetBestBtn" type="button" aria-label="Reset best score">Reset</button>
+          <button class="set-red set-erase" id="resetAllBtn" type="button" aria-label="Erase everything">Erase</button>
+        </div>
+
+        <p class="version">v1.0 &mdash; all progress is stored on this device.</p>
+        <!-- EU/UK players only: Google requires a way back into the ad consent choices (js/ads.js) -->
+        <!-- Apple 5.1.1: the privacy policy must be reachable inside the app; iOS opens it in Safari -->
+        <a class="set-link" href="https://chainablock.github.io/chain-a-block/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
+        <a class="set-link" href="https://chainablock.github.io/chain-a-block/terms.html" target="_blank" rel="noopener">Terms of Use</a>
+        <button class="set-link" id="adPrivacyBtn" type="button" hidden>Ad privacy choices</button>
+      </section>
+
+    </main>
+
+    <!-- One painted bar, cut into three abutting slices of the same
+         drawing - so laying them side by side reassembles the original
+         artwork exactly, red base plate included, with no seam to hide.
+         Each slice is its own button, which is the whole point of cutting
+         it up. The flex-grow numbers in app.css are those slice widths in
+         source pixels; change one and the picture stops lining up.
+
+         Each slice ships twice: the drawing, and a copy with only its brick
+         darkened. A CSS filter could not do that job - it would dim the
+         slice's piece of the red plate too, and the bar would look broken
+         wherever a tab was not the live one. Both are in the markup so the
+         off state is already decoded before the first tap.
+
+         Home sits in the middle because there are three of them now:
+         Settings moved to the gear in the purse row, which is on every
+         screen. See CLAUDE.md. -->
+    <nav class="tabbar" id="tabbar">
+      <span class="tab-glow" id="tabGlow" aria-hidden="true"></span>
+      <button class="tabbtn" type="button" data-tab="shopScreen">
+        <i class="tab-dot" id="shopDot" hidden>!</i>
+        <img class="tab-on"  src="assets/tab_shop.webp" alt="Shop">
+        <img class="tab-off" src="assets/tab_shop_off.webp" alt="" aria-hidden="true">
+      </button>
+      <button class="tabbtn is-active" type="button" data-tab="homeScreen">
+        <img class="tab-on"  src="assets/tab_home.webp" alt="Home">
+        <img class="tab-off" src="assets/tab_home_off.webp" alt="" aria-hidden="true">
+      </button>
+      <button class="tabbtn" type="button" data-tab="eventsScreen">
+        <img class="tab-on"  src="assets/tab_events.webp" alt="Events">
+        <img class="tab-off" src="assets/tab_events_off.webp" alt="" aria-hidden="true">
+      </button>
+    </nav>
+
+  </div>
+
+  <div id="toastHost" aria-live="polite"></div>
+
+  <!-- ===========================================================
+       A run and the screens that end it sit outside the tab frame:
+       they take the whole display and have their own way out.
+       =========================================================== -->
+
+  <!--
+    The daily reward panel. The picture carries everything fixed - the
+    calendar, the lettering, the seven day cells with their icons, the empty
+    white pill under each, the red close button and the blank green button -
+    and the overlays below are the parts that move: which day is today,
+    which are already collected, what each one pays, and the button's label.
+    Same picture-plus-overlay technique as the event cards (see app.css).
+
+    The amounts are CSS rather than paint so the ladder can be retuned
+    without regenerating the art, and because at phone size a painted "1,000"
+    in a cell this small goes soft.
+  -->
+  <!-- The mode picker (round 6): PLAY on Home opens it; each card starts its
+       mode (home.js). A popup-kit panel with painted mode cards. -->
+  <div class="dr-back kit" id="modeModal" hidden>
+    <div class="cpanel mp-panel" role="dialog" aria-modal="true" aria-labelledby="mpTitle">
+      <h2 class="ribbon" id="mpTitle">Choose a mode</h2>
+      <button class="kit-x" id="modeCloseBtn" type="button" aria-label="Close"></button>
+      <button class="mp-mode mp-scroll" type="button" data-mode="scroll">
+        <img class="mp-bg" src="assets/mode_scroll.webp" alt="" draggable="false">
+        <span class="mp-txt"><span class="mp-name sx-ol">Scroll</span><span class="mp-rule">The board keeps moving. Clear chains to refill the timer!</span>
+          <span class="mp-best" hidden><img src="assets/trophy.webp" alt="">Best <b>0</b></span></span>
+      </button>
+      <button class="mp-mode mp-classic" type="button" data-mode="classic">
+        <img class="mp-bg" src="assets/mode_classic.webp" alt="" draggable="false">
+        <span class="mp-txt"><span class="mp-name sx-ol">Classic</span><span class="mp-rule">A still board. Clear chains to refill the timer!</span>
+          <span class="mp-best" hidden><img src="assets/trophy.webp" alt="">Best <b>0</b></span></span>
+      </button>
+      <button class="mp-mode mp-dash" type="button" data-mode="dash">
+        <img class="mp-bg" src="assets/mode_dash.webp" alt="" draggable="false">
+        <span class="mp-tag sx-ol">1 TRY TODAY</span>
+        <img class="mp-lock" src="assets/mode_lock.webp" alt="" draggable="false">
+        <span class="mp-back" id="mpDashBack"></span>
+        <span class="mp-txt"><span class="mp-name sx-ol">Daily Dash</span><span class="mp-rule"><span id="mpDashRule">One minute, one go a day. Big score, big bonus coins!</span></span>
+          <span class="mp-best" hidden><img src="assets/trophy.webp" alt="">Best <b>0</b></span></span>
+      </button>
+    </div>
+  </div>
+
+  <div class="dr-back" id="dailyModal" hidden>
+    <div class="dr-wrap">
+      <img class="dr-art" src="assets/daily_panel.webp" alt="" draggable="false">
+      <div class="dr-cells" id="drCells"></div>
+      <button class="dr-close" id="drCloseBtn" type="button" aria-label="Close"></button>
+      <button class="btn3d dr-claim" id="drClaimBtn" type="button"></button>
+    </div>
+  </div>
+
+  <!--
+    The Super Chest, for finishing a castle (castle.js). Approved from
+    mockups/round2-castle-chest.html. data-stage walks it through: complete
+    (picture + shaking chest) -> open -> loot -> paying -> next castle.
+  -->
+  <div class="super-chest" id="superChest" role="dialog" aria-modal="true" aria-labelledby="scTitle" hidden>
+    <div class="sc-rays"></div>
+    <div class="sc-purse" id="scPurse"><img decoding="async" data-src="assets/coin_star.webp" alt="Coins"><span id="scCoins">0</span></div>
+    <h2 class="ribbon sc-title" id="scTitle">Castle complete!</h2>
+    <div class="sc-pic" id="scPic"></div>
+    <div class="sc-pic sc-next" id="scNextPic"><div class="sc-locks"></div></div>
+    <button class="sc-chest" id="scChestBtn" type="button" aria-label="Open the Super Chest"><img decoding="async" id="scChest" data-src="assets/super_chest_closed.webp" alt=""></button>
+    <p class="sc-tap">TAP TO OPEN!</p>
+    <div class="sc-loot" id="scLoot">
+      <div class="sc-loot-item"><img decoding="async" data-src="assets/coin_star.webp" alt=""><b id="scPrizeCoins">2,000</b><span>Coins</span></div>
+      <div class="sc-loot-item"><img decoding="async" data-src="assets/freeze.webp" alt=""><b id="scPrizeFreeze">×3</b><span>Freeze</span></div>
+      <div class="sc-loot-item"><img decoding="async" data-src="assets/bomb.webp" alt=""><b id="scPrizeBombs">×3</b><span>Bomb</span></div>
+    </div>
+    <button class="gbtn green sc-collect" id="scCollect" type="button"><span class="t">COLLECT</span></button>
+    <button class="gbtn orange sc-build" id="scBuild" type="button"><span class="t">LET'S BUILD!</span></button>
+    <div class="sc-flash" id="scFlash"></div>
+    <div class="sc-confetti" id="scConfetti"></div>
+  </div>
+
+  <!-- Daily Dash, from its button on Home (events.js): today's score, the
+       personal best, and PLAY NOW / COLLECT / come back tomorrow. -->
+  <div class="dr-back kit" id="dashModal" hidden>
+    <div class="cpanel dash-panel" role="dialog" aria-modal="true" aria-labelledby="dashTitle">
+      <h2 class="ribbon" id="dashTitle">Daily Dash</h2>
+      <button class="kit-x" id="dashCloseBtn" type="button" aria-label="Close"></button>
+      <div class="dash-hero">
+        <img src="assets/event_dash.webp" alt="" draggable="false">
+        <span class="dash-timer"><img src="assets/ui_clock.webp" alt=""><span id="dashModalReset">Soon</span></span>
+      </div>
+      <p class="dash-what" id="dashWhat">One minute. One go a day.</p>
+      <div class="dash-stats">
+        <div class="inset">Today<b id="dashToday">-</b></div>
+        <div class="inset">Best<b id="dashBestNum">0</b></div>
+      </div>
+      <button class="gbtn green" id="dashGoBtn" type="button"><span class="play-tri"></span><span class="t">PLAY NOW</span></button>
+      <p class="dash-note" id="dashNote"></p>
+    </div>
+  </div>
+
+  <div class="dr-back kit" id="pauseModal" hidden>
+    <div class="cpanel pause-panel" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" aria-describedby="pauseNote">
+      <h2 class="ribbon" id="pauseTitle">Paused</h2>
+      <div class="pause-ico" aria-hidden="true"><span><i></i><i></i></span></div>
+      <div class="pause-stats">
+        <div class="inset">Score<b id="pauseScore">0</b></div>
+        <div class="inset">Best<b id="pauseBest">0</b></div>
+        <div class="inset">Chain<b id="pauseChain">0</b></div>
+      </div>
+      <div class="pause-toggles">
+        <button class="inset pause-toggle" id="pauseSound" type="button" role="switch" aria-checked="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q5 4 0 8M19 5q8 7 0 14"/></svg>Sound<span class="pause-switch"></span></button>
+        <button class="inset pause-toggle" id="pauseHaptics" type="button" role="switch" aria-checked="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 17h4M3 7l-2 3 2 4-2 3M21 7l2 3-2 4 2 3"/></svg>Vibrate<span class="pause-switch"></span></button>
+      </div>
+      <div class="pause-buttons">
+        <button class="gbtn green" id="resumeBtn" type="button"><span class="play-tri"></span><span class="t">RESUME</span></button>
+        <button class="gbtn orange sm" id="quitBtn" type="button"><span class="t">END RUN</span></button>
+      </div>
+      <p class="pause-note" id="pauseNote">Ending keeps your score and coins.</p>
+    </div>
+  </div>
+  <div class="resume-countin" id="resumeCountin" aria-live="assertive" hidden></div>
+
+  <div class="dr-back kit" id="continueModal" hidden>
+    <div class="cpanel continue-panel" role="dialog" aria-modal="true" aria-labelledby="continueTitle" aria-describedby="continueNote">
+      <h2 class="ribbon" id="continueTitle">Out of time!</h2>
+      <div class="cont-hero"><img src="assets/ui_clock.webp" alt=""><div class="sc">Your score<b id="continueScore">0</b><span id="continueBest"></span></div></div>
+      <p class="cont-what" id="continueNote">Keep this run going with a <em>full timer</em>.</p>
+      <div class="continue-buttons">
+        <button class="gbtn green" id="refillTimerBtn" type="button"><span class="t">CONTINUE</span><span class="price"><img src="assets/coin_star.webp" alt="Coins"><span class="t" id="continueCost">200</span></span></button>
+        <p class="continue-short" id="continueShort" hidden></p>
+        <p class="continue-after" id="continueAfter"></p>
+        <button class="gbtn blue sm" id="continueAdBtn" type="button" hidden><span class="t">WATCH AN AD</span></button>
+        <button class="textbtn" id="declineContinueBtn" type="button">No thanks, see my results</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen" id="gameScreen">
+    <button class="exit-btn" id="exitBtn" aria-label="Pause game"><img src="assets/exit_button.webp" alt="" draggable="false"></button>
+    <!-- The exact home-screen purse chip (.chip in app.css), reused here
+         minus its + button - a run has nowhere to spend a tap on buying
+         coins mid-game. Fixed to the corner instead of sitting in the
+         header, since the run screen has no header. -->
+    <div class="chip coin-badge" id="coinBadge">
+      <img class="chip-icon" src="assets/coin_star.webp" alt="Coins">
+      <b id="coinBadgeAmount">0</b>
+    </div>
+
+    <!-- The panel is one painted piece (SCORE, the trophy and BEST are part of
+         the art). The two numbers are live text laid over it; game.js writes
+         into #scoreVal and #bestVal. The art hangs upward from the bottom of
+         .hud into the empty space above, so the board does not move. -->
+    <div class="hud">
+      <div class="hud-card">
+        <img class="hud-art" src="assets/score_panel.webp" alt="" draggable="false">
+        <span class="hud-num hud-score" id="scoreVal">0</span>
+        <span class="hud-num hud-best" id="bestVal">0</span>
+      </div>
+    </div>
+
+    <!-- The pill border is one painted piece (assets/timer_bar_frame.webp).
+         The colour-changing fill sits behind it, clipped to the window's
+         percentage bounds so it keeps the window's own rounded ends; the
+         frame draws on top and ignores taps. -->
+    <div class="timer-container" id="timerContainer">
+      <div class="timer-wrap">
+        <div class="timer-fill" id="timerFill"></div>
+        <div class="timer-freeze-overlay" id="timerFreezeOverlay"></div>
+      </div>
+      <img class="timer-frame" src="assets/timer_bar_frame.webp" alt="" draggable="false">
+      <!-- Daily Dash shows the time left as a clock instead of the bar.
+           Hidden in every other mode (css: #gameScreen.mode-dash). -->
+      <div class="dash-clock" id="dashClock" role="timer" aria-label="Time left">
+        <img src="assets/ui_clock.webp" alt="">
+        <span id="dashClockTime">1:00</span>
+      </div>
+    </div>
+
+    <!-- The board sits in the square window of a painted frame
+         (assets/board_frame.webp). The canvas is placed behind the frame, in
+         percentages of it; the frame is drawn on top and ignores taps. -->
+    <div class="board-wrap" id="boardWrap">
+      <div class="new-best-banner" id="newBestBanner" role="status" hidden>NEW BEST!</div>
+      <canvas id="board" width="880" height="880"></canvas>
+      <img class="board-frame" src="assets/board_frame.webp" alt="" draggable="false">
+      <!-- First-run tutorial: a hand miming the drag, until the first touch
+           on the board (home.js). Ignores taps itself. -->
+      <div class="ftue" id="ftue" hidden>
+        <img class="ftue-hand" src="assets/tutorial_hand.webp" alt="" draggable="false">
+        <p class="ftue-tip">Drag across 3 or more<br>matching blocks!</p>
+      </div>
+    </div>
+
+    <div class="powerup-row">
+      <button class="powerup-icon-btn freeze-btn" id="freezeBtn" aria-label="Freeze timer for 10 seconds">
+        <span class="powerup-badge" id="freezeLabel"></span>
+      </button>
+      <button class="powerup-icon-btn bomb-btn" id="bombBtn" aria-label="Drop a bomb that clears a wide area">
+        <span class="powerup-badge" id="bombLabel"></span>
+      </button>
+    </div>
+
+    <!-- One endless mode, so the mode readout is gone. The game still reads
+         this element, so it stays as a hidden carrier. -->
+    <span id="diffVal" hidden></span>
+
+    <!-- Frost around the edges of the screen while a freeze holds the timer.
+         Drawn by game.js (drawFrost); sits over the board, under every control.
+         A still haze, then three layers of ice arms that drift out of step. -->
+    <div class="freeze-frost" id="freezeFrost" aria-hidden="true">
+      <canvas></canvas><canvas></canvas><canvas></canvas><canvas></canvas>
+    </div>
+  </div>
+
+  <div class="pink-intro" id="pinkIntro" hidden role="dialog" aria-modal="true" aria-label="Tap the pink brick">
+    <div class="pink-spot" id="pinkSpot"></div>
+    <img class="ftue-hand pink-hand" id="pinkHand" src="assets/tutorial_hand.webp" alt="" draggable="false">
+    <p class="ftue-tip pink-tip" id="pinkTip">Tap the pink brick!<small>It builds your castle and joins any chain.</small></p>
+  </div>
+
+  <!--
+    The end-of-run screen: one screen where there used to be two (a "coins
+    earned" card, then a painted score screen from Tomas's mockup). Approved
+    from mockups/round1-results-pause-continue.html on 2026-11-04. Everything
+    is live HTML on the popup kit (css/popups.css); game.js showResults fills it.
+  -->
+  <div class="screen" id="resultScreen">
+    <div class="res-stamp" id="resStamp" aria-hidden="true"><i></i><b>NEW BEST!</b></div>
+    <div class="res-purse" id="resPurse"><img src="assets/coin_star.webp" alt="Coins"><span id="resCoins">0</span></div>
+    <div class="cpanel res-panel" role="dialog" aria-modal="true" aria-labelledby="resTitle">
+      <h2 class="ribbon" id="resTitle">Great run!</h2>
+      <div class="res-label">Score</div>
+      <div class="final-score" id="finalScore">0</div>
+      <div class="res-vs" id="resVs"></div>
+      <div class="res-chips">
+        <div class="res-chip inset">Longest chain<b id="resChain">0</b></div>
+        <div class="res-chip inset">Blocks cleared<b id="resCleared">0</b></div>
+        <div class="res-chip inset">Mode<b id="resMode">Classic</b></div>
+      </div>
+      <div class="res-row inset" id="resRowCoins">
+        <img src="assets/coin_star.webp" alt="">
+        <div class="res-lab"><b>Coins</b>from this run</div>
+        <div class="res-amt" id="resCoinAmt">+0</div>
+      </div>
+      <!-- After a Daily Dash only: the score bonus, collectable here or on the Dash card -->
+      <div class="res-row inset res-dash" id="resRowDash" hidden>
+        <img src="assets/rail_dash.webp" alt="">
+        <div class="res-lab"><b>Dash bonus</b><span id="resDashNote">for your score</span></div>
+        <button class="gbtn green res-dash-btn" id="resDashBtn" type="button"><span class="t">COLLECT <b id="resDashAmt">+0</b></span></button>
+        <div class="res-dash-got" id="resDashGot" hidden><span id="resDashGotAmt">+0</span> &#10003;</div>
+      </div>
+      <div class="res-next" id="resDashNext" hidden></div>
+      <div class="res-row inset" id="resRowCastle" hidden>
+        <img src="assets/sprites/block_pink.webp" alt="">
+        <div class="res-lab"><b>Castle</b><span id="resCastleNote">+0 bricks</span></div>
+        <div class="res-bar"><i class="was" id="resCastleWas"></i><i class="now pink" id="resCastleNow"></i><span id="resCastleTxt">0 / 20</span></div>
+      </div>
+      <div class="res-row inset" id="resRowWeek" hidden>
+        <img src="assets/trophy.webp" alt="">
+        <div class="res-lab"><b>Weekly</b>challenge</div>
+        <!-- A button only once the reward waits: it opens Events, where the claim is. -->
+        <button class="res-bar res-week-bar" id="resWeekBar" type="button" disabled><i class="was" id="resWeekWas"></i><i class="now blue" id="resWeekNow"></i><span id="resWeekTxt">0 / 250k</span></button>
+        <img class="res-goal" src="assets/chest_gold.webp" alt="">
+      </div>
+      <div class="res-btns">
+        <!-- Only shown once a rewarded ad can actually play (js/ads.js). -->
+        <button class="gbtn blue sm" id="resDoubleBtn" type="button" hidden><span class="play-tri"></span><span class="t">DOUBLE COINS</span></button>
+        <button class="gbtn orange" id="playAgainBtn" type="button"><span class="play-tri"></span><span class="t" id="playAgainLabel">PLAY AGAIN</span></button>
+        <button class="gbtn green sm" id="homeBtn" type="button"><span class="t">HOME</span></button>
+      </div>
+    </div>
+    <div class="res-skip" id="resSkip">Tap anywhere to skip</div>
+    <div class="confetti-container" id="confettiContainer"></div>
+  </div>
+
+</div>
+
+<!--
+  Order matters and is the only coupling between these files: game.js
+  publishes window.Game, ui.js publishes window.UI on top of it, and each
+  screen file uses both. Nothing reaches backwards.
+-->
+<script src="js/game-state.js"></script>
+<script src="js/game-sound.js"></script>
+<script src="js/game-board.js"></script>
+<script src="js/game-draw.js"></script>
+<script src="js/game-scroll.js"></script>
+<script src="js/game-run.js"></script>
+<script src="js/game-rules.js"></script>
+<script src="js/game-input.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/reward.js"></script>
+<script src="js/ads.js"></script>
+<script src="js/review.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/home.js"></script>
+<script src="js/shop.js"></script>
+<script src="js/events.js"></script>
+<script src="js/castle.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/boot.js"></script>
+
+</body>
+</html>
