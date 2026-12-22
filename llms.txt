@@ -1,0 +1,26 @@
+# Chain-a-Block: Match Puzzle
+
+> Free match 3 puzzle game for iPhone and iPad, also playable in a web browser. Drag one line through 3 or more matching toy blocks (any direction, diagonals too); longer chains score more and can set off chain reactions. Made by a two-person indie team. No purchases with real money; paid for by ads in the iPhone app. Works offline.
+
+## Play
+- [App Store (iPhone and iPad)](https://apps.apple.com/app/id6832278401): free
+- [Play in your browser](https://chainablock.github.io/play/): free, no ads, progress saved in the browser
+
+## Modes
+- Scroll: the board keeps moving; clears refill the timer.
+- Classic: a still board that refills from the top; clears refill the timer.
+- Daily Dash: one minute, once a day, pays coins by score.
+
+## Features
+- Castle: collect pink bricks during runs to uncover a castle picture square by square; finishing one opens a Super Chest.
+- Boosters: freeze the clock or drop a bomb that clears a wide area. Bring them into a run from the Shop; they cannot be bought mid-run.
+- Daily gift, weekly rewards and daily deals, all paid in coins (coins are never sold for real money).
+
+## Pages
+- [Home](https://chainablock.github.io/)
+- [How to play](https://chainablock.github.io/how-to-play.html)
+- [Press kit](https://chainablock.github.io/press.html)
+- [Support](https://chainablock.github.io/chain-a-block/)
+- [Privacy policy](https://chainablock.github.io/chain-a-block/privacy.html)
+
+Contact: contact.chainablock@gmail.com
